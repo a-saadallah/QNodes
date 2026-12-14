@@ -1,0 +1,20 @@
+# CloudCompare command line: Statistical Outlier Removal.
+# Set "cloudcompare_path" once in QNodes > Settings > External tools.
+id: cloudcompare.sor_filter
+label: Statistical Outlier Removal
+category: Point Cloud / CloudCompare
+description: Removes points whose mean distance to their k nearest neighbours is unusually large.
+executable:
+  windows: "{config.cloudcompare_path}"
+  linux: "{config.cloudcompare_path}"
+  macos: "{config.cloudcompare_path}"
+inputs:
+  cloud: { type: pointcloud, format: [las, laz] }
+  knn:   { type: integer, default: 6, min: 1, label: Neighbours }
+  sigma: { type: number, default: 1.0, min: 0, label: Std. dev. multiplier }
+outputs:
+  cleaned: { type: pointcloud, format: las }
+command: >-
+  -SILENT -AUTO_SAVE OFF -O {cloud} -SOR {knn} {sigma}
+  -C_EXPORT_FMT LAS -SAVE_CLOUDS FILE {cleaned}
+policy: manual

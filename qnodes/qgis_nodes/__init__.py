@@ -1,0 +1,40 @@
+"""Node providers that need QGIS."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from qgis.core import QgsApplication, QgsMessageLog
+
+from ..core import builtin_nodes
+from ..core.manifest import discover_manifests, make_node_type
+from ..core.registry import NodeRegistry
+from . import io_nodes, processing_nodes
+from .io_adapter import QgisIOAdapter
+
+LOG_TAG = "QNodes"
+BUNDLED_PACKS = Path(__file__).resolve().parents[1] / "nodepacks"
+
+
+def user_packs_dir() -> Path:
+    """<QGIS profile>/qnodes/nodepacks: where users drop their own node packs."""
+    return Path(QgsApplication.qgisSettingsDirPath()) / "qnodes" / "nodepacks"
+
+
+def build_registry() -> NodeRegistry:
+    registry = NodeRegistry()
+    builtin_nodes.register(registry)
+    io_nodes.register(registry)
+    added, skipped = processing_nodes.register(registry)
+    QgsMessageLog.logMessage(f"{added} Processing algorithms available as nodes ({skipped} skipped)", LOG_TAG)
+
+    io = QgisIOAdapter()
+    for folder in (BUNDLED_PACKS, user_packs_dir()):
+        if not folder.is_dir():
+            continue
+        manifests, errors = discover_manifests(folder)
+        for m in manifests:
+            registry.register(make_node_type(m, io), replace=True)  # user packs override bundled
+        for e in errors:
+            QgsMessageLog.logMessage(e, LOG_TAG)
+    return registry

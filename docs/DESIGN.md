@@ -1,0 +1,160 @@
+# QNodes design
+
+QNodes is a node-based, non-destructive processing editor for QGIS. Graphs evaluate live
+on a sample of the data, and nothing is written to disk until an Export node runs on the
+full data.
+
+## Goals and decisions
+
+| Topic | Decision |
+|---|---|
+| QGIS versions | 3.34+ (Qt5) and QGIS 4 (Qt6) from **one codebase** |
+| Platforms | Windows, Linux, macOS. External tools declare executables per OS; nodes for tools missing on the current OS are shown greyed out |
+| Main use | Vector workflows first, then raster / remote sensing, then point clouds |
+| Running | **Live** (automatic, preview data only), **Run preview** and **Run full** |
+| Partial data | A sampling percentage / region is used for every non-full run |
+| Audience | Public. Not on the QGIS plugin repository yet, but kept ready for it (GPL-2.0-or-later, `metadata.txt`, no binaries) |
+| License | GPL-2.0-or-later |
+
+## Architecture
+
+```
+qnodes/
+  core/            pure Python, no QGIS imports, unit-tested with pytest
+    sockets.py     socket types + implicit conversions
+    registry.py    NodeType, NodeRegistry, NodeContext, RunPolicy
+    graph.py       Node, Link, Graph (validation, cycle check, JSON)
+    engine.py      evaluation: topological order, caching, run modes, error isolation
+    sampling.py    sampling modes, deterministic random subset, runtime estimate
+    manifest.py    external tools from YAML/JSON manifests
+    builtin_nodes.py
+  qgis_nodes/      node providers that need QGIS
+    processing_nodes.py   every Processing algorithm -> node type
+    io_nodes.py           layer inputs (sampling happens here), viewer, export
+    io_adapter.py         layers <-> files for external tools
+  ui/              dock, editor canvas, background task
+  nodepacks/       bundled example node packs
+  compat.py        Qt5/Qt6 and QGIS 3/4 shims
+```
+
+The split between `core` and the QGIS layer matters: everything about *how a graph runs*
+can be tested in CI on all three OSes in under a second, without QGIS installed.
+
+### Graph evaluation
+
+1. The engine walks the nodes needed for the requested targets in topological order.
+2. Each node gets a **cache key**: hash of (node type + version, input values, upstream keys,
+   sampling key). Unchanged nodes are served from the cache, so editing one parameter only
+   re-runs that node and the nodes after it.
+3. A failing node is marked `error`; nodes after it are `skipped`; other branches still run.
+4. Unknown node types (a pack not installed) load as `unavailable` instead of breaking the file.
+5. Graphs run in a `QgsTask` on a **snapshot** of the graph, so edits during a run are safe.
+
+### Run modes
+
+| Mode | Data | Manual nodes | Triggered by |
+|---|---|---|---|
+| `AUTO` (Live) | sample | stop there (`blocked`) unless already cached | every edit, debounced 400 ms |
+| `PREVIEW` | sample | run | "Run preview" button |
+| `FULL` | all data | run | "Run full" button |
+
+Node types have a default `RunPolicy` (`auto` / `manual`). External tools and Export default
+to `manual`; the user can override per node.
+
+## Sampling ("Preview %")
+
+Sampling happens **only in layer input nodes**. Everything downstream just receives smaller
+layers, including external tools.
+
+| Mode | Vector | Raster | Point cloud | Use for |
+|---|---|---|---|---|
+| `region` (default) | features in a shared extent | clip window | extent filter | anything spatial: keeps neighbours, topology and overlays intact |
+| `random` | deterministic `hash(seed, fid) < p` | (falls back to region) | decimation | attribute / statistics logic |
+| `first_n` | first N features | (falls back to region) | (falls back to region) | quickest smoke test |
+| `low_res` | (region) | coarser pixels, same extent | decimation | visual checks of raster chains |
+
+Rules:
+- Random sampling must be **deterministic** so repeated previews use the same subset and the
+  cache stays valid.
+- One region is shared by **all** inputs (transformed to each layer's CRS), so joins and
+  overlays between layers still find each other. Independent random samples would not.
+- An input can opt out ("Always use full data"), e.g. a small lookup layer.
+- Preview results are labelled (`Buffer [PREVIEW 10%]`), and **Export refuses preview data**.
+- After a preview the status bar shows a rough full-run estimate (linear extrapolation).
+
+## Node providers
+
+1. **Processing algorithms** (automatic): parameters are mapped by their type string;
+   destination parameters become outputs (`TEMPORARY_OUTPUT`). Algorithms with an unsupported
+   *required* parameter are skipped, and algorithms that modify their input in place are
+   excluded.
+2. **Built-in nodes**: values, math, layer inputs, viewer, export.
+3. **External tools** via manifests (see [node-packs.md](node-packs.md)).
+4. **Python nodes** (phase 2): a small decorator-based SDK.
+
+## External tools: rules
+
+- Executables come only from manifests installed locally and from local settings
+  (`{config.snap_home}`). A `.qgn` graph file only names node types; it can never carry a path
+  to a program.
+- Commands are built as argument lists and run **without a shell**. The template is split into
+  arguments before values are substituted, so values with spaces stay one argument and cannot
+  inject extra arguments.
+- Tools run **out of process**. Loading vendor DLLs into QGIS is not supported: a crash would
+  take down the user's QGIS. Wrap a DLL in a small worker script and call it as a tool.
+- Data goes through files. The I/O adapter reuses a layer's file when the tool accepts its
+  format, else converts (GPKG/SHP/GeoJSON/FGB, GeoTIFF, LAS/LAZ).
+- Phase 4: node packs can declare their own Python environment (conda/venv) for tools such
+  as `esa_snappy` that need different dependencies from QGIS.
+- Phase 4: chains of SNAP nodes compile into **one gpt graph XML**, chains of PDAL nodes into
+  **one PDAL pipeline**: one process, no intermediate files.
+
+## File formats
+
+- `.qgn`: JSON, `{"format": "qnodes-graph", "version": 1, "nodes": [...], "links": [...]}`.
+  Also stored inside the QGIS project (`qnodes/graph` entry). Readers refuse newer versions.
+- Node manifests: YAML or JSON, see [node-packs.md](node-packs.md).
+
+Both are versioned from day one because other people will write graphs and packs.
+
+## Qt5 / Qt6 rules
+
+- Import Qt only via `qgis.PyQt`.
+- Always use fully scoped enums: `Qt.AlignmentFlag.AlignLeft`, `QgsTask.Flag.CanCancel`.
+- `exec()`, never `exec_()`. Mouse events: `event.position()` with fallback to `event.pos()`.
+- QGIS enums that moved to `Qgis.*` in 3.36 go through `qnodes/compat.py`.
+- CI runs a smoke test in the official QGIS Docker images (`qgis/qgis:3.40` and `latest`,
+  which is QGIS 4 / Qt6).
+
+## Roadmap
+
+**Phase 1: MVP**
+- [x] Graph model, JSON format, validation
+- [x] Engine: caching, run modes, error isolation, cancel
+- [x] Sampling: region / random / first N / low-res; runtime estimate
+- [x] Processing algorithms as nodes; layer input, viewer, export nodes
+- [x] Dock with run and sampling controls, background task, log
+- [ ] Node editor: node items, sockets coloured by type, link dragging, inline value widgets
+- [ ] Add-node search menu (Shift+A / Tab), categories
+- [ ] Node status badges (cached / running / blocked / error / preview)
+- [ ] "Draw preview region" map tool
+- [ ] Undo/redo
+- [ ] Thread-safe inputs: before a run, give the task its own copies of project layers
+      (reopen file layers from their source, materialize memory layers on the main thread).
+      QGIS 4 currently warns about cross-thread layer access during runs.
+
+**Phase 2: vector power**
+- [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)
+- [ ] Node groups (collapse subgraph, exposed inputs), reusable group library
+- [ ] Export a graph as a Processing algorithm (usable in batch mode, Model Builder, Python)
+- [ ] Python node SDK
+
+**Phase 3: external tools**
+- [x] Manifest format, per-OS executables, safe command building, output streaming
+- [ ] Settings dialog for tool paths, trust prompt for graphs using external tools
+- [ ] Node packs: WhiteboxTools, PDAL CLI, GDAL extras, CloudCompare
+
+**Phase 4: remote sensing and isolation**
+- [ ] SNAP pack + gpt graph compilation
+- [ ] Per-pack Python environments
+- [ ] Node pack manager (install from zip / git URL)

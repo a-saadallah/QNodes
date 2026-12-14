@@ -1,0 +1,25 @@
+{
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": ["tests"],
+  "python.analysis.extraPaths": [
+    "C:/Program Files/QGIS 3.40.0/apps/qgis-ltr/python",
+    "C:/Program Files/QGIS 3.40.0/apps/qgis-ltr/python/plugins",
+    "/usr/share/qgis/python",
+    "/usr/share/qgis/python/plugins",
+    "/Applications/QGIS-LTR.app/Contents/Resources/python",
+    "/Applications/QGIS-LTR.app/Contents/Resources/python/plugins"
+  ],
+  "editor.rulers": [110],
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": false
+  },
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true
+  },
+  "files.associations": {
+    "*.qgn": "json"
+  }
+}

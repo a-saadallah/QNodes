@@ -1,0 +1,18 @@
+[project]
+name = "qnodes"
+version = "0.1.0"
+description = "Node-based, non-destructive processing for QGIS"
+requires-python = ">=3.9"
+license = { text = "GPL-2.0-or-later" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+extend-exclude = ["qnodes/nodepacks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E741"]

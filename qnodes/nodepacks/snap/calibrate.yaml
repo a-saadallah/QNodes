@@ -1,0 +1,22 @@
+# ESA SNAP Graph Processing Tool (gpt): radiometric calibration of Sentinel-1.
+# Set "snap_home" once in QNodes > Settings > External tools.
+# Later: chains of SNAP nodes get compiled into ONE gpt graph XML (see docs/DESIGN.md).
+id: snap.calibrate
+label: Calibration (Sentinel-1)
+category: Remote Sensing / SNAP
+executable:
+  windows: "{config.snap_home}/bin/gpt.exe"
+  linux: "{config.snap_home}/bin/gpt"
+  macos: "{config.snap_home}/bin/gpt"
+inputs:
+  product: { type: file, format: [zip, SAFE, dim] }
+  sigma0: { type: bool, default: true, label: Output Sigma0 }
+  gamma0: { type: bool, default: false, label: Output Gamma0 }
+  beta0:  { type: bool, default: false, label: Output Beta0 }
+outputs:
+  calibrated: { type: raster, format: tif }
+command: >-
+  Calibration -Ssource={product} -PoutputSigmaBand={sigma0} -PoutputGammaBand={gamma0} -PoutputBetaBand={beta0}
+  -t {calibrated} -f GeoTIFF
+progress_regex: "(\\d+)%"
+policy: manual

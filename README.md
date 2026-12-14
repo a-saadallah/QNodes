@@ -1,0 +1,75 @@
+# QNodes
+
+**Node-based, non-destructive processing for QGIS.**
+
+Build workflows by connecting nodes. Results update live on a small sample of your data, so
+you can try things on big datasets in seconds, then run the full data once you're happy.
+Nothing is written to disk until you export.
+
+- Every QGIS Processing algorithm is available as a node (native, GDAL, GRASS, PDAL, SAGA, ...)
+- **Live / Run preview / Run full**, with a preview sample: a shared region, a random %, the
+  first N features, or lower resolution
+- Only changed parts of the graph re-run (cached results)
+- External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) become nodes
+  with a small YAML file. See [docs/node-packs.md](docs/node-packs.md)
+- QGIS 3.34+ and QGIS 4 · Windows, Linux, macOS
+
+> **Status: early development (0.1).** The engine, sampling, Processing nodes and external
+> tool runner work; the visual node editor is being built. See the roadmap in
+> [docs/DESIGN.md](docs/DESIGN.md).
+
+## Development with VS Code
+
+```bash
+git clone https://github.com/a-saadallah/QNodes.git
+```
+
+```bash
+cd QNodes
+```
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+python -m pytest
+```
+
+The core tests need no QGIS. To try the plugin in QGIS, link the source folder into your QGIS
+profile (on Windows a junction is used, so no admin rights are needed):
+
+```bash
+python scripts/deploy.py
+```
+
+Then restart QGIS, enable **QNodes** in *Plugins › Manage and Install Plugins*, and open
+*Plugins › QNodes › QNodes Editor*. Install the **Plugin Reloader** plugin to reload after
+code changes without restarting QGIS.
+
+VS Code tasks (*Terminal › Run Task*): link plugin, build plugin zip, run core tests.
+
+**Debugging inside QGIS:** install the *debugvs* plugin in QGIS (or call
+`import debugpy; debugpy.listen(5678)` from the QGIS Python console), then run the
+"Attach to QGIS" launch configuration.
+
+**Code completion for QGIS:** `.vscode/settings.json` lists the usual QGIS Python paths for
+Windows, Linux and macOS. Adjust the Windows path to your QGIS version.
+
+## Project layout
+
+```
+qnodes/            the plugin (this folder is what gets installed)
+  core/            engine, graph, sampling, manifests (pure Python, no QGIS)
+  qgis_nodes/      Processing nodes, layer inputs, viewer, export
+  ui/              dock, editor, background task
+  nodepacks/       bundled external tool manifests
+tests/             core tests (pytest, no QGIS needed)
+tests_qgis/        smoke test run inside QGIS Docker images in CI
+docs/              design and node pack docs
+scripts/deploy.py  link into QGIS profile / build zip
+```
+
+## License
+
+GPL-2.0-or-later. See [LICENSE](LICENSE).

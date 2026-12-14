@@ -1,0 +1,228 @@
+"""The node graph: nodes, links, validation and (de)serialisation.
+
+Saved as JSON (`.qgn` files, or inside the QGIS project).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from .registry import NodeRegistry, RunPolicy
+from .sockets import can_connect
+
+FORMAT_NAME = "qnodes-graph"
+FORMAT_VERSION = 1
+
+
+class GraphError(Exception):
+    pass
+
+
+@dataclass
+class Node:
+    type_id: str
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    values: dict[str, Any] = field(default_factory=dict)  # unconnected input values
+    position: tuple[float, float] = (0.0, 0.0)
+    policy: RunPolicy | None = None  # None = node type default
+    label: str | None = None
+    muted: bool = False  # bypass: pass first matching input straight through
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
+            "id": self.id,
+            "type": self.type_id,
+            "values": self.values,
+            "position": list(self.position),
+        }
+        if self.policy is not None:
+            d["policy"] = self.policy.value
+        if self.label:
+            d["label"] = self.label
+        if self.muted:
+            d["muted"] = True
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Node:
+        return cls(
+            type_id=d["type"],
+            id=d["id"],
+            values=dict(d.get("values", {})),
+            position=tuple(d.get("position", (0.0, 0.0))),  # type: ignore[arg-type]
+            policy=RunPolicy(d["policy"]) if d.get("policy") else None,
+            label=d.get("label"),
+            muted=bool(d.get("muted", False)),
+        )
+
+
+@dataclass(frozen=True)
+class Link:
+    from_node: str
+    from_socket: str
+    to_node: str
+    to_socket: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "from": f"{self.from_node}.{self.from_socket}",
+            "to": f"{self.to_node}.{self.to_socket}",
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, str]) -> Link:
+        fn, fs = d["from"].split(".", 1)
+        tn, ts = d["to"].split(".", 1)
+        return cls(fn, fs, tn, ts)
+
+
+class Graph:
+    def __init__(self, registry: NodeRegistry) -> None:
+        self.registry = registry
+        self.nodes: dict[str, Node] = {}
+        self.links: list[Link] = []
+        self.meta: dict[str, Any] = {}
+
+    # ---- editing -----------------------------------------------------------
+
+    def add_node(self, type_id: str, **kwargs: Any) -> Node:
+        node_type = self.registry.get(type_id)
+        node = Node(type_id=type_id, **kwargs)
+        if node.id in self.nodes:
+            raise GraphError(f"duplicate node id '{node.id}'")
+        # Fill defaults for inputs that have none set yet.
+        for s in node_type.inputs:
+            if s.name not in node.values and s.default is not None:
+                node.values[s.name] = s.default
+        self.nodes[node.id] = node
+        return node
+
+    def remove_node(self, node_id: str) -> None:
+        self.nodes.pop(node_id, None)
+        self.links = [l for l in self.links if node_id not in (l.from_node, l.to_node)]
+
+    def connect(self, from_node: str, from_socket: str, to_node: str, to_socket: str) -> Link:
+        src = self._node(from_node)
+        dst = self._node(to_node)
+        src_def = self.registry.get(src.type_id).output(from_socket)
+        dst_def = self.registry.get(dst.type_id).input(to_socket)
+        if not can_connect(src_def.type, dst_def.type):
+            raise GraphError(
+                f"cannot connect {src_def.type.value} -> {dst_def.type.value} "
+                f"({from_node}.{from_socket} -> {to_node}.{to_socket})"
+            )
+        if from_node == to_node or to_node in self.upstream(from_node):
+            raise GraphError("link would create a cycle")
+        # An input accepts one link: replace any existing one.
+        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
+        link = Link(from_node, from_socket, to_node, to_socket)
+        self.links.append(link)
+        return link
+
+    def disconnect(self, to_node: str, to_socket: str) -> None:
+        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
+
+    def set_value(self, node_id: str, socket: str, value: Any) -> None:
+        node = self._node(node_id)
+        self.registry.get(node.type_id).input(socket)  # validates the name
+        node.values[socket] = value
+
+    # ---- queries -----------------------------------------------------------
+
+    def _node(self, node_id: str) -> Node:
+        try:
+            return self.nodes[node_id]
+        except KeyError:
+            raise GraphError(f"no node '{node_id}'") from None
+
+    def incoming(self, node_id: str) -> list[Link]:
+        return [l for l in self.links if l.to_node == node_id]
+
+    def outgoing(self, node_id: str) -> list[Link]:
+        return [l for l in self.links if l.from_node == node_id]
+
+    def upstream(self, node_id: str) -> set[str]:
+        """All nodes `node_id` depends on (not including itself)."""
+        seen: set[str] = set()
+        stack = [l.from_node for l in self.incoming(node_id)]
+        while stack:
+            n = stack.pop()
+            if n not in seen:
+                seen.add(n)
+                stack.extend(l.from_node for l in self.incoming(n))
+        return seen
+
+    def downstream(self, node_id: str) -> set[str]:
+        seen: set[str] = set()
+        stack = [l.to_node for l in self.outgoing(node_id)]
+        while stack:
+            n = stack.pop()
+            if n not in seen:
+                seen.add(n)
+                stack.extend(l.to_node for l in self.outgoing(n))
+        return seen
+
+    def topological_order(self, targets: list[str] | None = None) -> list[str]:
+        """Nodes needed for `targets` (default: all), dependencies first."""
+        wanted = (
+            set(self.nodes) if targets is None else set(targets).union(*(self.upstream(t) for t in targets))
+        )
+        order: list[str] = []
+        state: dict[str, int] = {}  # 1 = visiting, 2 = done
+
+        def visit(n: str) -> None:
+            if state.get(n) == 2:
+                return
+            if state.get(n) == 1:
+                raise GraphError("graph contains a cycle")
+            state[n] = 1
+            for l in self.incoming(n):
+                visit(l.from_node)
+            state[n] = 2
+            order.append(n)
+
+        for n in sorted(wanted):  # sorted: deterministic order
+            visit(n)
+        return order
+
+    def effective_policy(self, node_id: str) -> RunPolicy:
+        node = self._node(node_id)
+        return node.policy or self.registry.get(node.type_id).default_policy
+
+    # ---- serialisation ------------------------------------------------------
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "format": FORMAT_NAME,
+            "version": FORMAT_VERSION,
+            "meta": self.meta,
+            "nodes": [n.to_dict() for n in self.nodes.values()],
+            "links": [l.to_dict() for l in self.links],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], registry: NodeRegistry, strict: bool = False) -> Graph:
+        """Load a graph. Unknown node types are kept (shown as 'missing'
+        in the UI) unless `strict` is set, so graphs from other machines
+        with different node packs still open."""
+        if data.get("format") != FORMAT_NAME:
+            raise GraphError("not a QNodes graph")
+        if int(data.get("version", 0)) > FORMAT_VERSION:
+            raise GraphError(f"graph format v{data['version']} is newer than this QNodes (v{FORMAT_VERSION})")
+        g = cls(registry)
+        g.meta = dict(data.get("meta", {}))
+        for nd in data.get("nodes", []):
+            node = Node.from_dict(nd)
+            if strict and node.type_id not in registry:
+                raise GraphError(f"unknown node type '{node.type_id}'")
+            g.nodes[node.id] = node
+        for ld in data.get("links", []):
+            link = Link.from_dict(ld)
+            if link.from_node in g.nodes and link.to_node in g.nodes:
+                g.links.append(link)
+        return g
+
+    def missing_types(self) -> set[str]:
+        return {n.type_id for n in self.nodes.values() if n.type_id not in self.registry}

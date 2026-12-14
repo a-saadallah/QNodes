@@ -1,0 +1,82 @@
+"""Developer helper.
+
+    python scripts/deploy.py            link qnodes/ into your QGIS profile (edit code, reload plugin)
+    python scripts/deploy.py --zip      build dist/qnodes-<version>.zip for "Install from ZIP"
+
+Options: --profile NAME (default: default), --qgis QGIS3|QGIS4 (default: every one found).
+On Windows a directory junction is used, so no admin rights are needed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import os
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "qnodes"
+
+
+def qgis_base() -> Path:
+    if sys.platform.startswith("win"):
+        return Path(os.environ["APPDATA"]) / "QGIS"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "QGIS"
+    return Path.home() / ".local" / "share" / "QGIS"
+
+
+def link(profile: str, versions: list[str]) -> None:
+    done = False
+    for v in versions:
+        profile_dir = qgis_base() / v / "profiles" / profile
+        if not profile_dir.is_dir():
+            continue
+        plugins = profile_dir / "python" / "plugins"
+        plugins.mkdir(parents=True, exist_ok=True)
+        target = plugins / "qnodes"
+        if target.exists() or target.is_symlink():
+            print(f"exists, leaving as is: {target}")
+        elif sys.platform.startswith("win"):
+            subprocess.check_call(["cmd", "/c", "mklink", "/J", str(target), str(PLUGIN)])
+        else:
+            target.symlink_to(PLUGIN, target_is_directory=True)
+            print(f"linked {target} -> {PLUGIN}")
+        done = True
+    if not done:
+        sys.exit(f"No QGIS profile '{profile}' found under {qgis_base()}. Start QGIS once first.")
+    print("Restart QGIS (or use the 'Plugin Reloader' plugin) and enable QNodes in the Plugin Manager.")
+
+
+def build_zip() -> Path:
+    meta = configparser.ConfigParser()
+    meta.read(PLUGIN / "metadata.txt")
+    version = meta["general"]["version"]
+    out = ROOT / "dist" / f"qnodes-{version}.zip"
+    out.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(PLUGIN.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
+                z.write(f, Path("qnodes") / f.relative_to(PLUGIN))
+        z.write(ROOT / "LICENSE", "qnodes/LICENSE")
+    print(f"built {out}")
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--zip", action="store_true")
+    ap.add_argument("--profile", default="default")
+    ap.add_argument("--qgis", choices=["QGIS3", "QGIS4"])
+    args = ap.parse_args()
+    if args.zip:
+        build_zip()
+    else:
+        link(args.profile, [args.qgis] if args.qgis else ["QGIS3", "QGIS4"])
+
+
+if __name__ == "__main__":
+    main()

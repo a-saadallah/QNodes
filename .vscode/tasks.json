@@ -1,0 +1,24 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "QNodes: link plugin into QGIS profile",
+      "type": "shell",
+      "command": "python scripts/deploy.py",
+      "problemMatcher": []
+    },
+    {
+      "label": "QNodes: build plugin zip",
+      "type": "shell",
+      "command": "python scripts/deploy.py --zip",
+      "problemMatcher": []
+    },
+    {
+      "label": "QNodes: core tests",
+      "type": "shell",
+      "command": "python -m pytest -q",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    }
+  ]
+}

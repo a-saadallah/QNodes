@@ -1,0 +1,107 @@
+from qnodes.core import Engine, Graph, RunMode, SamplingMode, SamplingSettings, Status
+
+
+def build(registry):
+    g = Graph(registry)
+    g.add_node("test.source", id="src")
+    g.add_node("test.scale", id="scale")
+    g.add_node("test.total", id="total")
+    g.connect("src", "features", "scale", "features")
+    g.connect("scale", "features", "total", "features")
+    return g
+
+
+PREVIEW = SamplingSettings(mode=SamplingMode.RANDOM, fraction=0.1, seed=1)
+
+
+def test_full_run(registry):
+    r = Engine(registry).evaluate(build(registry), mode=RunMode.FULL)
+    assert r["total"].status == Status.OK
+    assert r["total"].outputs["value"] == 2 * sum(range(100))
+
+
+def test_cache_only_reruns_changed_part(registry, counter):
+    g, eng = build(registry), Engine(registry)
+    eng.evaluate(g, mode=RunMode.FULL)
+    g.set_value("scale", "factor", 3)
+    r = eng.evaluate(g, mode=RunMode.FULL)
+    assert r["src"].status == Status.CACHED
+    assert r["scale"].status == Status.OK
+    assert counter.calls == {"source": 1, "scale": 2, "total": 2}
+
+
+def test_preview_and_full_cached_separately(registry):
+    g, eng = build(registry), Engine(registry)
+    preview = eng.evaluate(g, mode=RunMode.PREVIEW, sampling=PREVIEW)
+    full = eng.evaluate(g, mode=RunMode.FULL, sampling=PREVIEW)  # FULL ignores sampling
+    assert preview["total"].outputs["value"] < full["total"].outputs["value"]
+    assert preview["total"].sampling_label == "PREVIEW 10%"
+    assert full["total"].sampling_label == ""
+    again = eng.evaluate(g, mode=RunMode.PREVIEW, sampling=PREVIEW)
+    assert again["total"].status == Status.CACHED
+    assert again["total"].outputs == preview["total"].outputs
+
+
+def test_auto_stops_at_manual_nodes(registry, counter):
+    g = build(registry)
+    g.add_node("test.heavy", id="heavy")
+    g.add_node("test.total", id="t2")
+    g.connect("src", "features", "heavy", "features")
+    g.connect("heavy", "features", "t2", "features")
+    eng = Engine(registry)
+    r = eng.evaluate(g, mode=RunMode.AUTO, sampling=PREVIEW)
+    assert r["heavy"].status == Status.BLOCKED
+    assert r["t2"].status == Status.SKIPPED
+    assert r["total"].status == Status.OK  # other branch still updates
+    r = eng.evaluate(g, mode=RunMode.PREVIEW, sampling=PREVIEW)
+    assert r["heavy"].status == Status.OK
+    # Once computed, AUTO uses the cached result of the manual node.
+    r = eng.evaluate(g, mode=RunMode.AUTO, sampling=PREVIEW)
+    assert r["heavy"].status == Status.CACHED and r["t2"].status == Status.CACHED
+
+
+def test_errors_are_contained(registry):
+    g = build(registry)
+    g.add_node("test.boom", id="boom")
+    g.add_node("test.total", id="t2")
+    g.connect("src", "features", "boom", "features")
+    g.connect("boom", "features", "t2", "features")
+    r = Engine(registry).evaluate(g, mode=RunMode.FULL)
+    assert r["boom"].status == Status.ERROR and "boom" in r["boom"].error
+    assert r["t2"].status == Status.SKIPPED
+    assert r["total"].status == Status.OK
+
+
+def test_missing_required_input(registry):
+    g = Graph(registry)
+    g.add_node("test.total", id="t")
+    r = Engine(registry).evaluate(g, mode=RunMode.FULL)
+    assert r["t"].status == Status.ERROR
+
+
+def test_muted_node_passes_through(registry):
+    g = build(registry)
+    g.nodes["scale"].muted = True
+    r = Engine(registry).evaluate(g, mode=RunMode.FULL)
+    assert r["total"].outputs["value"] == sum(range(100))
+
+
+def test_unknown_node_type(registry):
+    data = build(registry).to_dict()
+    data["nodes"][0]["type"] = "gone.node"
+    g = Graph.from_dict(data, registry)
+    r = Engine(registry).evaluate(g, mode=RunMode.FULL)
+    assert r["src"].status == Status.UNAVAILABLE
+    assert r["total"].status == Status.SKIPPED
+
+
+def test_cancel(registry):
+    class FB:
+        def isCanceled(self):
+            return True
+
+        def pushInfo(self, m):
+            pass
+
+    r = Engine(registry).evaluate(build(registry), mode=RunMode.FULL, feedback=FB())
+    assert all(x.status == Status.CANCELED for x in r.values())
