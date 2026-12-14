@@ -134,14 +134,15 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Sampling: region / random / first N / low-res; runtime estimate
 - [x] Processing algorithms as nodes; layer input, viewer, export nodes
 - [x] Dock with run and sampling controls, background task, log
-- [ ] Node editor: node items, sockets coloured by type, link dragging, inline value widgets
-- [ ] Add-node search menu (Shift+A / Tab), categories
-- [ ] Node status badges (cached / running / blocked / error / preview)
+- [x] Node editor: node items, sockets coloured by type, link dragging, inline value widgets
+- [x] Add-node search menu (Shift+A / Tab), link-drag search for fitting nodes
+- [x] Node status badges (cached / running / blocked / error / preview), timings
 - [ ] "Draw preview region" map tool
-- [ ] Undo/redo
-- [ ] Thread-safe inputs: before a run, give the task its own copies of project layers
-      (reopen file layers from their source, materialize memory layers on the main thread).
-      QGIS 4 currently warns about cross-thread layer access during runs.
+- [ ] Field picker for attribute-name inputs (from the upstream layer)
+- [ ] Frames / comments, reroute points, node groups UI
+- [x] Undo/redo, copy/paste, duplicate, mute, collapse, cut links, layer drag & drop
+- [x] Thread-safe runs: each run gets its own copies of project layers; results are
+      handed between threads explicitly; runs never overlap (see `qgis_nodes/runtime.py`)
 
 **Phase 2: vector power**
 - [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)

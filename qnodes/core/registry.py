@@ -33,6 +33,9 @@ class NodeContext:
     feedback: Any = None  # QgsProcessingFeedback-like: setProgress, isCanceled, pushInfo
     config: dict[str, Any] = field(default_factory=dict)  # user settings (tool paths)
     node_id: str = ""
+    # Per-run objects prepared by the host (QGIS: thread-safe layer copies,
+    # transform context). Not part of the cache key.
+    resources: dict[str, Any] = field(default_factory=dict)
 
     def is_canceled(self) -> bool:
         return bool(self.feedback is not None and self.feedback.isCanceled())
@@ -58,6 +61,7 @@ class NodeType:
     is_source: bool = False  # sampling is applied here
     platforms: tuple[str, ...] = ("windows", "linux", "macos")
     version: int = 1  # bump when compute behaviour changes (invalidates caches)
+    cache: bool = True  # False: always recompute (e.g. viewers handing out fresh copies)
 
     def input(self, name: str) -> SocketDef:
         for s in self.inputs:

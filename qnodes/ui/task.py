@@ -10,6 +10,7 @@ from qgis.PyQt.QtCore import pyqtSignal
 from ..core.engine import Engine, RunMode
 from ..core.graph import Graph
 from ..core.sampling import SamplingSettings
+from ..qgis_nodes import runtime
 
 
 class _Feedback(QgsProcessingFeedback):
@@ -21,7 +22,8 @@ class _Feedback(QgsProcessingFeedback):
 
     def pushInfo(self, info: str) -> None:  # noqa: N802 (Qt naming)
         super().pushInfo(info)
-        self._task.log.emit(info)
+        if not info.startswith("Results: {"):  # Processing's raw result dicts are noise here
+            self._task.log.emit(info)
 
     def reportError(self, error: str, fatalError: bool = False) -> None:  # noqa: N802,N803
         super().reportError(error, fatalError)
@@ -38,6 +40,7 @@ class GraphTask(QgsTask):
         mode: RunMode,
         sampling: SamplingSettings,
         targets: list[str] | None = None,
+        resources: dict | None = None,
     ) -> None:
         label = {RunMode.AUTO: "live preview", RunMode.PREVIEW: "preview", RunMode.FULL: "full run"}[mode]
         super().__init__(f"QNodes: {label}", QgsTask.Flag.CanCancel)
@@ -47,6 +50,7 @@ class GraphTask(QgsTask):
         self.mode = mode
         self.sampling = sampling
         self.targets = targets
+        self.resources = resources or {}  # prepared in the main thread (runtime.prepare_resources)
         self.results = {}
         self.seconds = 0.0
         self.feedback = _Feedback(self)
@@ -54,7 +58,18 @@ class GraphTask(QgsTask):
 
     def run(self) -> bool:
         start = time.perf_counter()
-        self.results = self.engine.evaluate(self.graph, self.targets, self.mode, self.sampling, self.feedback)
+        try:
+            self.results = self.engine.evaluate(
+                self.graph,
+                self.targets,
+                self.mode,
+                self.sampling,
+                self.feedback,
+                resources=self.resources,
+                input_hook=runtime.adopt,
+            )
+        finally:
+            runtime.release(self.engine, self.results, self.resources)
         self.seconds = time.perf_counter() - start
         return not self.isCanceled()
 

@@ -27,7 +27,7 @@ class QNodesPlugin:
 
     def unload(self) -> None:
         if self.dock is not None:
-            self.dock.cancel()
+            self.dock.shutdown()
             project = QgsProject.instance()
             project.writeProject.disconnect(self.dock.write_to_project)
             project.readProject.disconnect(self.dock.read_from_project)

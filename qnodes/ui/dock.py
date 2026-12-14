@@ -24,9 +24,11 @@ from qgis.PyQt.QtWidgets import (
 from ..core.engine import Engine, RunMode, Status
 from ..core.graph import Graph
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
+from ..qgis_nodes import runtime
 from ..qgis_nodes.io_nodes import VIEWER_TYPE_ID
-from .editor import NodeScene, NodeView
+from .scene import GraphScene
 from .task import GraphTask
+from .view import SHORTCUTS, GraphView
 
 PREVIEW_GROUP = "QNodes Preview"
 PROJECT_SCOPE = "qnodes"
@@ -58,8 +60,8 @@ class QNodesDock(QDockWidget):
         self.iface = iface
         self.registry = registry
         self.engine = Engine(registry, config=tool_config())
-        self.graph = Graph(registry)
         self.task: GraphTask | None = None
+        self._queued: tuple[RunMode, list[str] | None] | None = None  # run waiting for the current one
         self.viewer_layers: dict[str, str] = {}  # viewer node id -> preview layer id
         self.last_preview_seconds: float | None = None
 
@@ -92,9 +94,15 @@ class QNodesDock(QDockWidget):
         self.fraction_spin.setValue(10.0)
         self.fraction_spin.setSuffix(" %")
         self.fraction_spin.setDecimals(1)
+        self.add_btn = QPushButton("+ Add node")
+        self.add_btn.setToolTip("Add a node (Shift+A in the editor)")
+        self.help_btn = QPushButton("?")
+        self.help_btn.setFixedWidth(26)
+        self.help_btn.setToolTip("<pre>" + SHORTCUTS + "</pre>")
         self.open_btn = QPushButton("Open…")
         self.save_btn = QPushButton("Save…")
         for w in (
+            self.add_btn,
             self.auto_check,
             self.preview_btn,
             self.full_btn,
@@ -107,11 +115,15 @@ class QNodesDock(QDockWidget):
         bar.addStretch(1)
         bar.addWidget(self.open_btn)
         bar.addWidget(self.save_btn)
+        bar.addWidget(self.help_btn)
         layout.addLayout(bar)
 
         split = QSplitter(Qt.Orientation.Vertical)
-        self.scene = NodeScene(self)
-        self.view = NodeView(self.scene)
+        self.scene = GraphScene(self.registry, parent=self)
+        self.view = GraphView(self.scene)
+        self.scene.graphEdited.connect(self._edited)
+        self.scene.runNodeRequested.connect(lambda nid: self.run(RunMode.PREVIEW, [nid]))
+        self.scene.message.connect(self._message)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(5000)
@@ -132,6 +144,24 @@ class QNodesDock(QDockWidget):
         self.fraction_spin.valueChanged.connect(self._sampling_changed)
         self.open_btn.clicked.connect(self.open_file)
         self.save_btn.clicked.connect(self.save_file)
+        self.add_btn.clicked.connect(
+            lambda: self.view.open_search(
+                self.view.mapToGlobal(self.view.viewport().rect().center()),
+                self.view.mapToScene(self.view.viewport().rect().center()),
+            )
+        )
+        self.help_btn.clicked.connect(lambda: self._message(SHORTCUTS.replace("\n", "   ·   ")))
+
+    @property
+    def graph(self) -> Graph:
+        return self.scene.graph
+
+    def _edited(self, affects_results: bool) -> None:
+        if affects_results:
+            self.graph_changed()
+
+    def _message(self, text: str) -> None:
+        self.status.setText(text)
 
     def sampling(self) -> SamplingSettings:
         mode = SamplingMode(self.mode_combo.currentData())
@@ -153,12 +183,20 @@ class QNodesDock(QDockWidget):
         if self.auto_check.isChecked():
             self._debounce.start()
 
-    def run(self, mode: RunMode) -> None:
+    def run(self, mode: RunMode, targets: list[str] | None = None) -> None:
         if self.task is not None:
-            self.cancel()
+            # Never two runs at once: they would share the result cache.
+            # Stop the current one; this run starts when it has finished.
+            self._queued = (mode, targets)
+            self.task.cancel()
+            return
+        if not self.graph.nodes:
+            return
         self.engine.config = tool_config()
         sampling = self.sampling()
-        self.task = GraphTask(self.engine, self.graph.to_dict(), mode, sampling)
+        resources = runtime.prepare_resources(self.graph)  # main thread: copies of project layers
+        self.task = GraphTask(self.engine, self.graph.to_dict(), mode, sampling, targets, resources)
+        self.scene.mark_running(self.graph.topological_order(targets) if targets else None)
         self.task.log.connect(self.log_view.appendPlainText)
         task = self.task
         task.taskCompleted.connect(lambda: self._finished(task))
@@ -168,15 +206,30 @@ class QNodesDock(QDockWidget):
         QgsApplication.taskManager().addTask(task)
 
     def cancel(self) -> None:
+        self._queued = None
         if self.task is not None:
             self.task.cancel()
-            self.task = None
         self.cancel_btn.setEnabled(False)
 
+    def shutdown(self) -> None:
+        """Plugin unload / QGIS exit: stop runs and free cached layers safely."""
+        self.cancel()
+        if self.task is not None:
+            self.task.waitForFinished(5000)
+            self.task = None
+        runtime.dispose(self.engine)
+
     def _finished(self, task: GraphTask) -> None:
+        runtime.reclaim(task.resources.get(runtime.LAYER_KEY, {}).values())
+        task.resources.clear()
         if task is self.task:
             self.task = None
             self.cancel_btn.setEnabled(False)
+        if self._queued is not None:
+            mode, targets = self._queued
+            self._queued = None
+            self.run(mode, targets)
+            return
         errors = {nid: r.error for nid, r in task.results.items() if r.status == Status.ERROR}
         for nid, err in errors.items():
             self.log_view.appendPlainText(f"[{nid}] {err}")
@@ -193,7 +246,8 @@ class QNodesDock(QDockWidget):
         if blocked:
             msg += f" · {blocked} manual node(s) waiting for Run"
         self.status.setText(msg)
-        # TODO(phase 1): push per-node status/badges into the editor items.
+        if task.results:
+            self.scene.apply_results(task.results)
 
     def _publish_viewers(self, task: GraphTask) -> None:
         project = QgsProject.instance()
@@ -208,8 +262,6 @@ class QNodesDock(QDockWidget):
             layer = result.outputs.get("layer")
             if not isinstance(layer, QgsMapLayer):
                 continue
-            if project.mapLayer(layer.id()) is not None:
-                layer = layer.clone()  # never move the user's own layers
             old = self.viewer_layers.pop(nid, None)
             if old and project.mapLayer(old):
                 project.removeMapLayer(old)
@@ -224,7 +276,8 @@ class QNodesDock(QDockWidget):
     # ---- persistence -----------------------------------------------------------
 
     def load_graph(self, data: dict) -> None:
-        self.graph = Graph.from_dict(data, self.registry)
+        self.scene.set_graph(Graph.from_dict(data, self.registry))
+        self.view.frame()
         missing = self.graph.missing_types()
         if missing:
             self.log_view.appendPlainText(
@@ -250,8 +303,9 @@ class QNodesDock(QDockWidget):
         QgsProject.instance().writeEntry(PROJECT_SCOPE, "graph", json.dumps(self.graph.to_dict()))
 
     def read_from_project(self, *_):
+        runtime.dispose(self.engine)  # cached results belong to the previous project
         text, ok = QgsProject.instance().readEntry(PROJECT_SCOPE, "graph", "")
         if ok and text:
             self.load_graph(json.loads(text))
         else:
-            self.graph = Graph(self.registry)
+            self.scene.set_graph(Graph(self.registry))

@@ -15,7 +15,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, Callable
 
 from .graph import Graph
 from .registry import NodeContext, NodeRegistry, RunPolicy
@@ -74,6 +74,9 @@ class ResultCache:
     def clear(self) -> None:
         self._data.clear()
 
+    def entries(self) -> list[tuple[dict[str, Any], float]]:
+        return list(self._data.values())
+
     def __len__(self) -> int:
         return len(self._data)
 
@@ -102,7 +105,15 @@ class Engine:
         mode: RunMode = RunMode.AUTO,
         sampling: SamplingSettings | None = None,
         feedback: Any = None,
+        resources: dict[str, Any] | None = None,
+        input_hook: Callable[[Any], Any] | None = None,
     ) -> dict[str, NodeResult]:
+        """Evaluate the graph.
+
+        `resources` is handed to every node (NodeContext.resources).
+        `input_hook` is applied to every value passed along a link; the QGIS
+        layer uses it to adopt layers into the worker thread.
+        """
         if mode == RunMode.FULL or sampling is None:
             sampling = SamplingSettings.full()
         is_preview = not sampling.is_full
@@ -140,7 +151,8 @@ class Engine:
                     if up is None or not up.has_outputs:
                         blocked_by_upstream = True
                         break
-                    inputs[sdef.name] = up.outputs.get(link.from_socket)
+                    value = up.outputs.get(link.from_socket)
+                    inputs[sdef.name] = input_hook(value) if input_hook is not None else value
                     hash_inputs[sdef.name] = ["link", hashes[link.from_node], link.from_socket]
                 else:
                     value = node.values.get(sdef.name, sdef.default)
@@ -168,7 +180,7 @@ class Engine:
             ).hexdigest()
             hashes[node_id] = key
 
-            cached = self.cache.get(key)
+            cached = self.cache.get(key) if node_type.cache else None
             if cached is not None:
                 results[node_id] = NodeResult(
                     Status.CACHED,
@@ -197,6 +209,7 @@ class Engine:
                 feedback=feedback,
                 config=self.config,
                 node_id=node_id,
+                resources=resources or {},
             )
             start = time.perf_counter()
             try:
@@ -210,7 +223,8 @@ class Engine:
                 )
                 continue
             seconds = time.perf_counter() - start
-            self.cache.put(key, outputs, seconds)
+            if node_type.cache:
+                self.cache.put(key, outputs, seconds)
             results[node_id] = NodeResult(
                 Status.OK, outputs, seconds=seconds, cache_key=key, sampling_label=sampling.label()
             )

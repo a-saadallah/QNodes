@@ -29,6 +29,7 @@ class Node:
     policy: RunPolicy | None = None  # None = node type default
     label: str | None = None
     muted: bool = False  # bypass: pass first matching input straight through
+    ui: dict[str, Any] = field(default_factory=dict)  # editor state: collapsed, show_advanced
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -43,6 +44,8 @@ class Node:
             d["label"] = self.label
         if self.muted:
             d["muted"] = True
+        if self.ui:
+            d["ui"] = self.ui
         return d
 
     @classmethod
@@ -55,6 +58,7 @@ class Node:
             policy=RunPolicy(d["policy"]) if d.get("policy") else None,
             label=d.get("label"),
             muted=bool(d.get("muted", False)),
+            ui=dict(d.get("ui", {})),
         )
 
 

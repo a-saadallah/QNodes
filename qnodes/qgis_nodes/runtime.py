@@ -1,0 +1,156 @@
+"""Thread-safe layer handling for runs in a background QgsTask.
+
+QGIS objects belong to the thread that created them, and the project's layers
+belong to the main thread. A run therefore never touches project layers or the
+project itself from the worker thread:
+
+1. Main thread, before the run (`prepare_resources`): a private copy is made of
+   every project layer the graph reads, plus a copy of the project's transform
+   context. The copies are released from the main thread (no thread affinity).
+2. Worker thread (`adopt`): copies and cached results are pulled into the
+   worker when a node uses them. Qt allows pulling objects that have no thread.
+3. Worker thread, after the run (`release`): every layer in the cache and the
+   results is released again, so the next run (another worker thread) can
+   adopt it; viewer copies are pushed to the main thread for display.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from qgis.core import (
+    QgsFeatureRequest,
+    QgsMapLayer,
+    QgsPointCloudLayer,
+    QgsProcessingContext,
+    QgsProject,
+    QgsRasterLayer,
+    QgsVectorLayer,
+)
+from qgis.PyQt.QtCore import QCoreApplication, QThread
+
+from ..core.registry import NodeContext
+
+LAYER_KEY = "layers"
+TRANSFORM_KEY = "transform_context"
+ELLIPSOID_KEY = "ellipsoid"
+INPUT_TYPES = {"qnodes.vector_input", "qnodes.raster_input", "qnodes.pointcloud_input"}
+
+
+# ---- main thread -------------------------------------------------------------
+
+
+def copy_layer(layer: QgsMapLayer) -> QgsMapLayer | None:
+    """An independent copy that can be handed to another thread."""
+    if isinstance(layer, QgsVectorLayer) and layer.providerType() == "memory":
+        # Memory layers cannot be re-opened from their source: copy features.
+        copy = layer.materialize(QgsFeatureRequest())
+        copy.setName(layer.name())
+        return copy
+    if isinstance(layer, QgsVectorLayer):
+        copy = QgsVectorLayer(layer.source(), layer.name(), layer.providerType())
+        copy.setSubsetString(layer.subsetString())
+    elif isinstance(layer, QgsRasterLayer):
+        copy = QgsRasterLayer(layer.source(), layer.name(), layer.providerType())
+    elif isinstance(layer, QgsPointCloudLayer):
+        copy = QgsPointCloudLayer(layer.source(), layer.name(), layer.providerType())
+    else:
+        return None
+    return copy if copy.isValid() else None
+
+
+def prepare_resources(graph) -> dict[str, Any]:
+    """Call in the main thread right before starting a run."""
+    project = QgsProject.instance()
+    layers: dict[str, QgsMapLayer] = {}
+    for node in graph.nodes.values():
+        if node.type_id not in INPUT_TYPES:
+            continue
+        ref = node.values.get("layer")
+        if isinstance(ref, str) and ref not in layers:
+            layer = project.mapLayer(ref)
+            if layer is not None:
+                copy = copy_layer(layer)
+                if copy is not None:
+                    copy.moveToThread(None)
+                    layers[ref] = copy
+    return {
+        LAYER_KEY: layers,
+        TRANSFORM_KEY: project.transformContext(),
+        ELLIPSOID_KEY: project.ellipsoid(),
+    }
+
+
+# ---- worker thread ---------------------------------------------------------------
+
+
+def adopt(value: Any) -> Any:
+    """Pull a released layer into the current thread (no-op for other values)."""
+    if isinstance(value, QgsMapLayer) and value.thread() is None:  # no thread affinity
+        value.moveToThread(QThread.currentThread())
+    return value
+
+
+def project_layer(ctx: NodeContext, ref: str) -> QgsMapLayer | None:
+    layer = ctx.resources.get(LAYER_KEY, {}).get(ref)
+    return adopt(layer) if layer is not None else None
+
+
+def make_context(ctx: NodeContext | None) -> QgsProcessingContext:
+    """A processing context that does not touch the project (it lives in the main thread)."""
+    context = QgsProcessingContext()
+    if ctx is not None:
+        tc = ctx.resources.get(TRANSFORM_KEY)
+        if tc is not None:
+            context.setTransformContext(tc)
+        ellipsoid = ctx.resources.get(ELLIPSOID_KEY)
+        if ellipsoid:
+            context.setEllipsoid(ellipsoid)
+    return context
+
+
+def _layers_in(outputs: dict[str, Any]):
+    for v in outputs.values():
+        if isinstance(v, QgsMapLayer):
+            yield v
+
+
+def release(engine, results: dict, resources: dict | None = None) -> None:
+    """End of a run, in the worker: give up every layer this thread owns."""
+    me = QThread.currentThread()
+    outputs_list = [outs for outs, _ in engine.cache.entries()]
+    outputs_list += [r.outputs for r in results.values()]
+    if resources:
+        outputs_list.append(resources.get(LAYER_KEY, {}))
+    seen: set[int] = set()
+    for outputs in outputs_list:
+        for layer in _layers_in(outputs):
+            if id(layer) not in seen and layer.thread() == me:
+                seen.add(id(layer))
+                layer.moveToThread(None)
+
+
+def reclaim(layers) -> None:
+    """Main thread: take back released layers before they are deleted.
+
+    A layer must be destroyed by the thread it belongs to; one with no thread
+    at all would be destroyed in an undefined state.
+    """
+    main = QCoreApplication.instance().thread()
+    for layer in layers:
+        if isinstance(layer, QgsMapLayer) and layer.thread() is None:
+            layer.moveToThread(main)
+
+
+def dispose(engine) -> None:
+    """Main thread: empty the result cache safely (plugin unload, project change)."""
+    for outputs, _ in engine.cache.entries():
+        reclaim(_layers_in(outputs))
+    engine.cache.clear()
+
+
+def hand_to_main_thread(layer: QgsMapLayer) -> None:
+    """In the worker: push a layer the main thread will display."""
+    adopt(layer)
+    if layer.thread() == QThread.currentThread():
+        layer.moveToThread(QCoreApplication.instance().thread())

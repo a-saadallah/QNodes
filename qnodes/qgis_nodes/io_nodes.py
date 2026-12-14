@@ -8,9 +8,10 @@ from typing import Any
 from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
+    QgsCoordinateTransformContext,
     QgsFeatureRequest,
+    QgsMapLayer,
     QgsPointCloudLayer,
-    QgsProject,
     QgsRasterLayer,
     QgsRectangle,
     QgsVectorLayer,
@@ -20,6 +21,7 @@ from .. import compat
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, resolve_region
 from ..core.sockets import SocketDef, SocketType
+from . import runtime
 
 T = SocketType
 VIEWER_TYPE_ID = "qnodes.viewer"
@@ -28,12 +30,12 @@ VIEWER_TYPE_ID = "qnodes.viewer"
 # ---- helpers ---------------------------------------------------------------
 
 
-def _resolve_layer(ref: Any, cls):
-    """A layer object, a layer id from the current project, or a file path."""
+def _resolve_layer(ref: Any, cls, ctx: NodeContext):
+    """A layer object, a project layer id (via its thread-safe copy), or a file path."""
     if isinstance(ref, cls):
-        return ref
+        return runtime.adopt(ref)
     if isinstance(ref, str) and ref:
-        layer = QgsProject.instance().mapLayer(ref)
+        layer = runtime.project_layer(ctx, ref)
         if isinstance(layer, cls):
             return layer
         if cls is QgsVectorLayer:
@@ -47,7 +49,7 @@ def _resolve_layer(ref: Any, cls):
     raise ValueError(f"cannot open layer '{ref}'")
 
 
-def _region_in_layer_crs(settings: SamplingSettings, layer) -> QgsRectangle:
+def _region_in_layer_crs(settings: SamplingSettings, layer, ctx: NodeContext) -> QgsRectangle:
     extent = layer.extent()
     if settings.region is None:
         r = resolve_region(
@@ -56,9 +58,8 @@ def _region_in_layer_crs(settings: SamplingSettings, layer) -> QgsRectangle:
         return QgsRectangle(*r)
     rect = QgsRectangle(*settings.region)
     if settings.region_crs and settings.region_crs != layer.crs().authid():
-        tr = QgsCoordinateTransform(
-            QgsCoordinateReferenceSystem(settings.region_crs), layer.crs(), QgsProject.instance()
-        )
+        tc = ctx.resources.get(runtime.TRANSFORM_KEY) or QgsCoordinateTransformContext()
+        tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem(settings.region_crs), layer.crs(), tc)
         rect = tr.transformBoundingBox(rect)
     return rect
 
@@ -67,7 +68,9 @@ def _run(alg_id: str, params: dict, ctx: NodeContext) -> dict:
     import processing
     from qgis.core import QgsProcessingFeedback
 
-    return processing.run(alg_id, params, feedback=ctx.feedback or QgsProcessingFeedback())
+    return processing.run(
+        alg_id, params, context=runtime.make_context(ctx), feedback=ctx.feedback or QgsProcessingFeedback()
+    )
 
 
 def _tag(layer, settings: SamplingSettings, base: str):
@@ -84,7 +87,7 @@ def sample_vector(layer: QgsVectorLayer, s: SamplingSettings, ctx: NodeContext) 
         return layer  # never modified: every downstream node writes new layers
     req = QgsFeatureRequest()
     if s.mode in (SamplingMode.REGION, SamplingMode.LOW_RES):
-        req.setFilterRect(_region_in_layer_crs(s, layer))
+        req.setFilterRect(_region_in_layer_crs(s, layer, ctx))
     elif s.mode == SamplingMode.RANDOM:
         ids_req = QgsFeatureRequest().setNoAttributes()
         ids_req.setFlags(compat.NO_GEOMETRY)
@@ -107,7 +110,7 @@ def sample_raster(layer: QgsRasterLayer, s: SamplingSettings, ctx: NodeContext):
             ctx,
         )
     else:  # REGION (RANDOM / FIRST_N make no sense for rasters: use a region)
-        r = _region_in_layer_crs(s, layer)
+        r = _region_in_layer_crs(s, layer, ctx)
         projwin = f"{r.xMinimum()},{r.xMaximum()},{r.yMinimum()},{r.yMaximum()} [{layer.crs().authid()}]"
         out = _run(
             "gdal:cliprasterbyextent", {"INPUT": layer, "PROJWIN": projwin, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx
@@ -125,7 +128,7 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
             ctx,
         )
     else:
-        r = _region_in_layer_crs(s, layer)
+        r = _region_in_layer_crs(s, layer, ctx)
         extent = f"{r.xMinimum()},{r.xMaximum()},{r.yMinimum()},{r.yMaximum()} [{layer.crs().authid()}]"
         out = _run(
             "pdal:filter", {"INPUT": layer, "FILTER_EXTENT": extent, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx
@@ -138,7 +141,7 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
 
 def _input_node(type_id: str, label: str, stype: SocketType, cls, sampler) -> NodeType:
     def compute(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
-        layer = _resolve_layer(inp["layer"], cls)
+        layer = _resolve_layer(inp["layer"], cls, ctx)
         if inp.get("ignore_sampling"):
             return {"layer": layer}
         return {"layer": sampler(layer, ctx.sampling, ctx)}
@@ -148,7 +151,12 @@ def _input_node(type_id: str, label: str, stype: SocketType, cls, sampler) -> No
         label=label,
         category="Input / Layers",
         inputs=[
-            SocketDef("layer", T.STRING, label="Layer", meta={"widget": "layer", "layer_type": stype.value}),
+            SocketDef(
+                "layer",
+                T.STRING,
+                label="Layer",
+                meta={"widget": "layer", "layer_type": stype.value, "no_socket": True},
+            ),
             SocketDef("ignore_sampling", T.BOOL, label="Always use full data", default=False),
         ],
         outputs=[SocketDef("layer", stype)],
@@ -170,6 +178,23 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     return {"path": path}
 
 
+def _view(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
+    layer = inp["layer"]
+    if isinstance(layer, str):
+        for cls in (QgsVectorLayer, QgsRasterLayer, QgsPointCloudLayer):
+            try:
+                layer = _resolve_layer(layer, cls, ctx)
+                break
+            except ValueError:
+                continue
+    if isinstance(layer, QgsMapLayer):
+        copy = runtime.copy_layer(runtime.adopt(layer))
+        if copy is not None:
+            runtime.hand_to_main_thread(copy)
+            return {"layer": copy}
+    return {"layer": None}
+
+
 def register(registry: NodeRegistry) -> None:
     registry.register(
         _input_node("qnodes.vector_input", "Vector Layer", T.VECTOR, QgsVectorLayer, sample_vector)
@@ -186,8 +211,9 @@ def register(registry: NodeRegistry) -> None:
             sample_pointcloud,
         )
     )
-    # The viewer only passes its input through; the dock (main thread) shows
-    # the result as a temporary layer in the "QNodes Preview" group.
+    # The viewer hands a fresh copy of its input to the main thread, where the
+    # dock shows it in the "QNodes Preview" group. Never cached: the copy is
+    # owned by the project once displayed.
     registry.register(
         NodeType(
             id=VIEWER_TYPE_ID,
@@ -195,7 +221,8 @@ def register(registry: NodeRegistry) -> None:
             category="Output",
             inputs=[SocketDef("layer", T.ANY)],
             outputs=[],
-            compute=lambda ctx, inp: {"layer": inp["layer"]},
+            compute=_view,
+            cache=False,
         )
     )
     registry.register(

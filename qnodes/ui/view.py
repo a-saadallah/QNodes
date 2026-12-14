@@ -1,0 +1,305 @@
+"""GraphView: canvas navigation, keyboard shortcuts, cut tool and layer drops."""
+
+from __future__ import annotations
+
+import math
+
+from qgis.PyQt.QtCore import QPoint, QPointF, QRectF, Qt
+from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QMenu
+
+from . import theme
+from .items import NodeItem, SocketItem
+from .scene import GraphScene
+from .search import NodeSearch
+
+ZOOM_MIN, ZOOM_MAX = 0.15, 3.0
+
+SHORTCUTS = """\
+Shift+A / Tab / double-click   add node
+Drag socket → socket            connect (drag from an input to detach)
+Drop a link on empty space      add a fitting node
+Ctrl + right-drag               cut links
+Ctrl+Shift+click node           show in viewer (repeat: next output)
+Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
+M · H · X / Del                 mute · collapse · delete
+Home · F                        frame all · frame selected
+Ctrl+Z · Ctrl+Shift+Z           undo · redo
+Middle-drag / Alt+drag · wheel  pan · zoom"""
+
+
+class GraphView(QGraphicsView):
+    def __init__(self, scene: GraphScene, parent=None) -> None:
+        super().__init__(scene, parent)
+        self.gscene = scene
+        scene.search_opener = self._open_link_search
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.SmartViewportUpdate)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setStyleSheet("QGraphicsView { background: #1d1d1d; border: none; }")
+        self._pan: QPoint | None = None
+        self._cut: QGraphicsPathItem | None = None
+        self.centerOn(0, 0)
+
+    # ---- helpers ----------------------------------------------------------------
+
+    def zoom(self) -> float:
+        return self.transform().m11()
+
+    def cursor_scene_pos(self) -> QPointF:
+        return self.mapToScene(self.mapFromGlobal(QCursor.pos()))
+
+    @staticmethod
+    def _event_pos(event) -> QPoint:
+        return event.position().toPoint() if hasattr(event, "position") else event.pos()
+
+    def frame(self, only_selected: bool = False) -> None:
+        rect = self.gscene.nodes_bounding_rect(only_selected)
+        if rect.isNull():
+            if only_selected:
+                return
+            self.resetTransform()
+            self.centerOn(0, 0)
+            return
+        self.fitInView(rect.adjusted(-60, -60, 60, 60), Qt.AspectRatioMode.KeepAspectRatio)
+        if self.zoom() > 1.2:
+            self.resetTransform()
+            self.scale(1.2, 1.2)
+            self.centerOn(rect.center())
+
+    def open_search(self, screen_pos: QPoint | None = None, scene_pos: QPointF | None = None) -> None:
+        screen_pos = screen_pos or QCursor.pos()
+        scene_pos = scene_pos or self.mapToScene(self.mapFromGlobal(screen_pos))
+        popup = NodeSearch(self.gscene.registry, parent=self)
+        popup.chosen.connect(lambda type_id: self.gscene.add_node(type_id, scene_pos))
+        popup.popup(screen_pos)
+
+    def _open_link_search(self, screen_pos, scene_pos: QPointF, origin: SocketItem) -> None:
+        sp = screen_pos.toPoint() if hasattr(screen_pos, "toPoint") else screen_pos
+        popup = NodeSearch(self.gscene.registry, self.gscene.compatible_filter(origin), parent=self)
+        popup.chosen.connect(lambda type_id: self.gscene.add_node_connected(type_id, scene_pos, origin))
+        popup.popup(sp)
+
+    # ---- painting ----------------------------------------------------------------
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        painter.fillRect(rect, theme.BACKGROUND)
+        step = theme.GRID_STEP
+        if self.zoom() < 0.45:
+            step *= theme.GRID_MAJOR_EVERY  # fewer dots when zoomed out
+        left = math.floor(rect.left() / step) * step
+        top = math.floor(rect.top() / step) * step
+        size = max(1.2, 1.6 / self.zoom()) if self.zoom() < 1 else 1.6
+        painter.setPen(Qt.PenStyle.NoPen)
+        major = step * theme.GRID_MAJOR_EVERY
+        y = top
+        while y < rect.bottom():
+            x = left
+            while x < rect.right():
+                is_major = abs(x % major) < 0.1 and abs(y % major) < 0.1
+                painter.setBrush(theme.GRID_DOT_MAJOR if is_major else theme.GRID_DOT)
+                painter.drawEllipse(QPointF(x, y), size, size)
+                x += step
+            y += step
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        if self.gscene.node_items:
+            return
+        painter.save()
+        painter.resetTransform()
+        painter.setPen(QColor("#6b6b6b"))
+        painter.setFont(theme.ui_font(10))
+        painter.drawText(
+            self.viewport().rect(),
+            int(Qt.AlignmentFlag.AlignCenter),
+            "Shift+A to add a node\nor drag layers here from the Layers panel",
+        )
+        painter.restore()
+
+    # ---- mouse --------------------------------------------------------------------
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        factor = 1.12 if event.angleDelta().y() > 0 else 1 / 1.12
+        z = self.zoom() * factor
+        if ZOOM_MIN <= z <= ZOOM_MAX:
+            self.scale(factor, factor)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        mods = event.modifiers()
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton and mods & Qt.KeyboardModifier.AltModifier
+        ):
+            self._pan = self._event_pos(event)
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.RightButton and mods & Qt.KeyboardModifier.ControlModifier:
+            start = self.mapToScene(self._event_pos(event))
+            path = QPainterPath(start)
+            self._cut = QGraphicsPathItem(path)
+            pen = QPen(QColor("#e05050"), 1.5 / self.zoom(), Qt.PenStyle.DashLine)
+            self._cut.setPen(pen)
+            self._cut.setZValue(100)
+            self.gscene.addItem(self._cut)
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._pan is not None:
+            pos = self._event_pos(event)
+            delta = pos - self._pan
+            self._pan = pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            return
+        if self._cut is not None:
+            path = self._cut.path()
+            path.lineTo(self.mapToScene(self._event_pos(event)))
+            self._cut.setPath(path)
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._pan is not None:
+            self._pan = None
+            self.unsetCursor()
+            return
+        if self._cut is not None:
+            cut, self._cut = self._cut, None
+            self.gscene.removeItem(cut)
+            self.unsetCursor()
+            self.gscene.cut_links(cut.path())
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if self.itemAt(self._event_pos(event)) is None:
+            self.open_search(
+                self.mapToGlobal(self._event_pos(event)), self.mapToScene(self._event_pos(event))
+            )
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return  # Ctrl+right is the cut tool
+        item = self.itemAt(event.pos())
+        while item is not None and not isinstance(item, NodeItem):
+            item = item.parentItem()
+        if isinstance(item, NodeItem) and not item.isSelected():
+            self.gscene.clearSelection()
+            item.setSelected(True)
+        scene_pos = self.mapToScene(event.pos())
+        menu = QMenu(self)
+        menu.addAction("Add node…\tShift+A", lambda: self.open_search(event.globalPos(), scene_pos))
+        if self.gscene.selected_nodes():
+            menu.addSeparator()
+            menu.addAction("Duplicate\tShift+D", self.gscene.duplicate_selected)
+            menu.addAction("Mute / unmute\tM", self.gscene.toggle_mute)
+            menu.addAction("Collapse / expand\tH", self.gscene.toggle_collapsed)
+            if isinstance(item, NodeItem):
+                menu.addAction("Rename…", item.open_title_editor)
+                menu.addAction(
+                    "Show in viewer\tCtrl+Shift+click", lambda: self.gscene.connect_to_viewer(item)
+                )
+            menu.addAction("Copy\tCtrl+C", self.gscene.copy_selected)
+            menu.addAction("Delete\tX", self.gscene.delete_selected)
+        menu.addAction("Paste\tCtrl+V", lambda: self.gscene.paste(scene_pos))
+        menu.addSeparator()
+        menu.addAction("Frame all\tHome", self.frame)
+        menu.exec(event.globalPos())
+
+    # ---- keyboard --------------------------------------------------------------------
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self.gscene.focusItem() is not None:  # typing in an inline editor
+            super().keyPressEvent(event)
+            return
+        key, mods = event.key(), event.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        s = self.gscene
+        if (key == Qt.Key.Key_A and shift and not ctrl) or key == Qt.Key.Key_Tab:
+            self.open_search()
+        elif key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace, Qt.Key.Key_X) and not ctrl:
+            s.delete_selected()
+        elif key == Qt.Key.Key_D and shift:
+            s.duplicate_selected()
+        elif key == Qt.Key.Key_C and ctrl:
+            s.copy_selected()
+        elif key == Qt.Key.Key_V and ctrl:
+            s.paste(self.cursor_scene_pos())
+        elif key == Qt.Key.Key_Z and ctrl:
+            (s.undo_stack.redo if shift else s.undo_stack.undo)()
+        elif key == Qt.Key.Key_Y and ctrl:
+            s.undo_stack.redo()
+        elif key == Qt.Key.Key_A and ctrl:
+            for item in s.node_items.values():
+                item.setSelected(True)
+        elif key == Qt.Key.Key_M and not ctrl:
+            s.toggle_mute()
+        elif key == Qt.Key.Key_H and not ctrl:
+            s.toggle_collapsed()
+        elif key == Qt.Key.Key_Home:
+            self.frame()
+        elif key == Qt.Key.Key_F and not ctrl:
+            self.frame(only_selected=True)
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+
+    def focusNextPrevChild(self, next_: bool) -> bool:  # noqa: N802
+        return False  # keep Tab for the add-node search
+
+    # ---- drag & drop layers from the QGIS Layers panel / browser ------------------------
+
+    def _decode_layers(self, mime) -> list[tuple[str, str]]:
+        try:
+            from qgis.core import QgsMimeDataUtils, QgsProject
+        except ImportError:
+            return []
+        if not QgsMimeDataUtils.isUriList(mime):
+            return []
+        out = []
+        for uri in QgsMimeDataUtils.decodeUriList(mime):
+            layer_id = getattr(uri, "layerId", "")
+            ref = layer_id if layer_id and QgsProject.instance().mapLayer(layer_id) else uri.uri
+            if uri.layerType in ("vector", "raster", "pointcloud") and ref:
+                out.append((uri.layerType, ref))
+        return out
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self._decode_layers(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if self._decode_layers(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        layers = self._decode_layers(event.mimeData())
+        if not layers:
+            super().dropEvent(event)
+            return
+        pos = self.mapToScene(self._event_pos(event))
+        for i, (layer_type, ref) in enumerate(layers):
+            self.gscene.add_layer_input(layer_type, ref, QPointF(pos.x(), pos.y() + i * 110))
+        event.acceptProposedAction()

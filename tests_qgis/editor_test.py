@@ -1,0 +1,186 @@
+"""Editor test with real mouse events, run inside the QGIS Docker images in CI.
+
+Builds a graph by dragging between sockets, edits fields, uses undo/redo,
+viewer, detach, duplicate/delete/collapse, runs a preview twice (second run
+must come from the cache) and shuts down cleanly.
+Set QNODES_SCREENSHOT=path.png to save a screenshot.
+"""
+
+import os
+import sys
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append("/usr/share/qgis/python/plugins")
+from qgis.core import QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
+
+app = QgsApplication([], True)
+app.initQgis()
+from processing.core.Processing import Processing
+
+Processing.initialize()
+from qgis.PyQt.QtCore import QEvent, QPointF, Qt
+from qgis.PyQt.QtGui import QMouseEvent
+from qgis.PyQt.QtWidgets import QApplication
+
+from qnodes.core.engine import RunMode
+from qnodes.qgis_nodes import build_registry
+from qnodes.ui.dock import QNodesDock
+
+
+def pump(n=10):
+    for _ in range(n):
+        app.processEvents()
+
+
+reg = build_registry()
+dock = QNodesDock(None, reg)
+dock.resize(1500, 820)
+dock.show()
+pump()
+scene, view = dock.scene, dock.view
+
+pts = QgsVectorLayer("Point?crs=EPSG:3857", "Trees", "memory")
+fs = []
+for i in range(2000):
+    f = QgsFeature()
+    f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY((i % 50) * 10, (i // 50) * 10)))
+    fs.append(f)
+pts.dataProvider().addFeatures(fs)
+QgsProject.instance().addMapLayer(pts)
+
+# --- build through the scene API (as menu/search would) ---
+inp = scene.add_node("qnodes.vector_input", QPointF(0, 0), {"layer": pts.id()})
+buf = scene.add_node("native:buffer", QPointF(300, -40))
+dis = scene.add_node("native:dissolve", QPointF(620, 0))
+num = scene.add_node("qnodes.number", QPointF(0, 170), {"value": 4.0})
+pump()
+
+
+def send(kind, sp, buttons, mods=Qt.KeyboardModifier.NoModifier):
+    vp = view.viewport()
+    p = QPointF(view.mapFromScene(sp))
+    gp = QPointF(vp.mapToGlobal(p.toPoint()))
+    btn = Qt.MouseButton.LeftButton if kind != QEvent.Type.MouseMove else Qt.MouseButton.NoButton
+    ev = QMouseEvent(kind, p, gp, btn, buttons, mods)
+    QApplication.sendEvent(vp, ev)
+    pump(2)
+
+
+def drag(a, b, mods=Qt.KeyboardModifier.NoModifier):
+    L = Qt.MouseButton.LeftButton
+    send(QEvent.Type.MouseButtonPress, a, L, mods)
+    for t in (0.3, 0.6, 1.0):
+        send(QEvent.Type.MouseMove, a + (b - a) * t, L, mods)
+    send(QEvent.Type.MouseButtonRelease, b, Qt.MouseButton.NoButton, mods)
+
+
+view.frame()
+pump()
+# --- connect with real mouse drags ---
+drag(inp.socket(True, "layer").scenePos(), buf.socket(False, "INPUT").scenePos())
+drag(buf.socket(True, "OUTPUT").scenePos(), dis.socket(False, "INPUT").scenePos())
+drag(num.socket(True, "value").scenePos(), buf.socket(False, "DISTANCE").scenePos())
+print("links after drags:", len(scene.graph.links))
+assert len(scene.graph.links) == 3, scene.graph.links
+# incompatible: number -> vector input should be refused
+drag(num.socket(True, "value").scenePos(), dis.socket(False, "INPUT").scenePos())
+assert len(scene.graph.links) == 3
+
+# --- drag a number field: SEGMENTS on buffer ---
+row = next(r for r in buf.rows if r.sdef and r.sdef.name == "SEGMENTS")
+f = buf.field_rect(row)
+start = buf.mapToScene(f.center())
+before = buf.node.values.get("SEGMENTS")
+drag(start, start + QPointF(80, 0))
+print("SEGMENTS", before, "->", buf.node.values.get("SEGMENTS"))
+assert buf.node.values.get("SEGMENTS") != before
+
+# --- bool field click ---
+row = next(r for r in buf.rows if r.sdef and r.sdef.name == "DISSOLVE")
+p = buf.mapToScene(buf.field_rect(row).center())
+send(QEvent.Type.MouseButtonPress, p, Qt.MouseButton.LeftButton)
+send(QEvent.Type.MouseButtonRelease, p, Qt.MouseButton.NoButton)
+print("DISSOLVE:", buf.node.values.get("DISSOLVE"))
+
+# --- undo / redo ---
+n_undo = scene.undo_stack.count()
+scene.undo_stack.undo()
+pump()
+print("undo restores DISSOLVE:", scene.graph.nodes[buf.node.id].values.get("DISSOLVE"))
+scene.undo_stack.redo()
+pump()
+assert len(scene.graph.links) == 3
+
+# --- viewer via ctrl+shift+click on dissolve header ---
+dis = scene.node_items[dis.node.id]
+hp = dis.mapToScene(QPointF(60, 12))
+mods = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+send(QEvent.Type.MouseButtonPress, hp, Qt.MouseButton.LeftButton, mods)
+send(QEvent.Type.MouseButtonRelease, hp, Qt.MouseButton.NoButton, mods)
+viewers = [n for n in scene.graph.nodes.values() if n.type_id == "qnodes.viewer"]
+print("viewer nodes:", len(viewers), "links:", len(scene.graph.links))
+assert len(viewers) == 1 and len(scene.graph.links) == 4
+
+# --- detach by dragging from a connected input onto empty space far away (no search in test) ---
+scene.search_opener = None
+b_in = scene.node_items[buf.node.id].socket(False, "DISTANCE").scenePos()
+drag(b_in, b_in + QPointF(-60, 260))
+print("links after detach:", len(scene.graph.links))
+assert len(scene.graph.links) == 3
+scene.undo_stack.undo()
+pump()
+assert len(scene.graph.links) == 4
+
+# --- copy/paste, duplicate, delete, mute, collapse ---
+scene.clearSelection()
+scene.node_items[dis.node.id].setSelected(True)
+scene.duplicate_selected()
+pump()
+assert len(scene.graph.nodes) == 6
+scene.delete_selected()
+pump()
+assert len(scene.graph.nodes) == 5
+scene.clearSelection()
+scene.node_items[num.node.id].setSelected(True)
+scene.toggle_collapsed()
+pump()
+assert scene.graph.nodes[num.node.id].ui.get("collapsed")
+scene.toggle_collapsed()
+pump()
+
+# --- run preview, check status badges ---
+dock.mode_combo.setCurrentIndex(1)  # random %
+dock.run(RunMode.PREVIEW)
+t0 = time.time()
+while dock.task is not None and time.time() - t0 < 60:
+    pump()
+    time.sleep(0.05)
+pump(20)
+print("status:", dock.status.text())
+first = {scene.node_items[n].title: scene.node_items[n].status for n in scene.node_items}
+print("first run:", first)
+assert set(first.values()) == {"ok"}, first
+scene.clearSelection()
+scene.node_items[buf.node.id].setSelected(True)
+view.frame()
+pump()
+if os.environ.get("QNODES_SCREENSHOT"):
+    dock.grab().save(os.environ["QNODES_SCREENSHOT"])
+# second preview run: everything should come from the cache except the viewer
+dock.run(RunMode.PREVIEW)
+t0 = time.time()
+while dock.task is not None and time.time() - t0 < 60:
+    pump()
+    time.sleep(0.05)
+pump(20)
+second = {scene.node_items[n].title: scene.node_items[n].status for n in scene.node_items}
+print("second run:", second)
+assert second.pop("Viewer") == "ok" and set(second.values()) == {"cached"}, second
+dock.shutdown()
+QgsProject.instance().clear()
+
+pump()
+app.exitQgis()
+print("OK")

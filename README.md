@@ -14,9 +14,32 @@ Nothing is written to disk until you export.
   with a small YAML file. See [docs/node-packs.md](docs/node-packs.md)
 - QGIS 3.34+ and QGIS 4 · Windows, Linux, macOS
 
-> **Status: early development (0.1).** The engine, sampling, Processing nodes and external
-> tool runner work; the visual node editor is being built. See the roadmap in
-> [docs/DESIGN.md](docs/DESIGN.md).
+![QNodes editor](docs/images/editor.png)
+
+> **Status: early development (0.1).** The engine, sampling, Processing nodes, external
+> tool runner and node editor work. See the roadmap in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Using the editor
+
+| Action | How |
+|---|---|
+| Add a node | **Shift+A**, **Tab**, double-click the canvas, or **+ Add node** |
+| Add a layer | Drag it from the QGIS *Layers* panel onto the canvas |
+| Connect | Drag from a socket to another socket. Drag out of a connected input to detach |
+| Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit |
+| Cut links | **Ctrl + right-drag** across them |
+| Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
+| See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |
+| Run a manual node | Click its ▶ badge |
+| Duplicate · copy/paste | **Shift+D** · **Ctrl+C / Ctrl+V** |
+| Mute · collapse · delete | **M** · **H** (or the header arrow) · **X / Del** |
+| Rename a node | Double-click its header |
+| Frame all · selected | **Home** · **F** |
+| Undo · redo | **Ctrl+Z** · **Ctrl+Shift+Z** |
+| Pan · zoom | Middle-drag or **Alt**+drag · mouse wheel |
+
+Badges: green = up to date, dark green = from cache, ▶ = manual node waiting, red = error
+(hover for the message). The orange tag shows results computed on a preview sample.
 
 ## Development with VS Code
 

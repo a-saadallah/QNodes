@@ -10,6 +10,7 @@ from qgis.core import QgsMapLayer, QgsPointCloudLayer, QgsRasterLayer, QgsVector
 from ..core.manifest import IOAdapter, ManifestError
 from ..core.registry import NodeContext
 from ..core.sockets import SocketDef, SocketType
+from .runtime import make_context
 
 VECTOR_EXT = {
     "gpkg": "GPKG",
@@ -45,11 +46,11 @@ class QgisIOAdapter(IOAdapter):
         if isinstance(value, QgsVectorLayer):
             if ext not in VECTOR_EXT:
                 raise ManifestError(f"cannot convert a vector layer to .{ext}")
-            processing.run("native:savefeatures", {"INPUT": value, "OUTPUT": out})
+            processing.run("native:savefeatures", {"INPUT": value, "OUTPUT": out}, context=make_context(ctx))
         elif isinstance(value, QgsRasterLayer):
-            processing.run("gdal:translate", {"INPUT": value, "OUTPUT": out})
+            processing.run("gdal:translate", {"INPUT": value, "OUTPUT": out}, context=make_context(ctx))
         elif isinstance(value, QgsPointCloudLayer):
-            processing.run("pdal:convertformat", {"INPUT": value, "OUTPUT": out})
+            processing.run("pdal:convertformat", {"INPUT": value, "OUTPUT": out}, context=make_context(ctx))
         else:
             raise ManifestError(f"cannot convert {type(value).__name__} for '{sdef.name}'")
         return out

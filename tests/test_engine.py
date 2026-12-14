@@ -105,3 +105,22 @@ def test_cancel(registry):
 
     r = Engine(registry).evaluate(build(registry), mode=RunMode.FULL, feedback=FB())
     assert all(x.status == Status.CANCELED for x in r.values())
+
+
+def test_uncached_node_always_recomputes(registry, counter):
+    registry.get("test.total").cache = False
+    g, eng = build(registry), Engine(registry)
+    eng.evaluate(g, mode=RunMode.FULL)
+    r = eng.evaluate(g, mode=RunMode.FULL)
+    assert r["total"].status == Status.OK
+    assert counter.calls["total"] == 2 and counter.calls["source"] == 1
+
+
+def test_input_hook_and_resources(registry):
+    seen = []
+    registry.get("test.total").compute = lambda ctx, inp: {"value": ctx.resources["k"] + len(inp["features"])}
+    r = Engine(registry).evaluate(
+        build(registry), mode=RunMode.FULL, resources={"k": 1000}, input_hook=lambda v: seen.append(v) or v
+    )
+    assert r["total"].outputs["value"] == 1100
+    assert len(seen) == 2  # one per link

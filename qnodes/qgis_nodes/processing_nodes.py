@@ -11,17 +11,15 @@ from typing import Any
 
 from qgis.core import (
     QgsApplication,
-    QgsMapLayer,
     QgsProcessingAlgorithm,
     QgsProcessingContext,
     QgsProcessingFeedback,
     QgsProcessingUtils,
-    QgsProject,
 )
-from qgis.PyQt.QtCore import QCoreApplication
 
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sockets import SocketDef, SocketType
+from .runtime import make_context
 
 T = SocketType
 
@@ -80,15 +78,36 @@ SKIP_ALGORITHMS = {
 }
 
 
-def _is_optional(param) -> bool:
-    try:  # QGIS 3.36+ / 4.x
+def _has_flag(param, name: str) -> bool:
+    """Parameter flag check that works on QGIS 3.34 (Flag*) and 3.36+/4.x (Qgis.*)."""
+    try:
         from qgis.core import Qgis
 
-        return bool(param.flags() & Qgis.ProcessingParameterFlag.Optional)
+        return bool(param.flags() & getattr(Qgis.ProcessingParameterFlag, name))
     except AttributeError:
         from qgis.core import QgsProcessingParameterDefinition
 
-        return bool(param.flags() & QgsProcessingParameterDefinition.FlagOptional)
+        return bool(param.flags() & getattr(QgsProcessingParameterDefinition, f"Flag{name}"))
+
+
+def _is_integer_number(param) -> bool:
+    try:
+        from qgis.core import Qgis
+
+        return param.dataType() == Qgis.ProcessingNumberParameterType.Integer
+    except AttributeError:
+        from qgis.core import QgsProcessingParameterNumber
+
+        return param.dataType() == QgsProcessingParameterNumber.Integer
+
+
+def _json_safe(value: Any) -> Any:
+    """Defaults end up in .qgn files: keep only plain JSON values."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)) and all(isinstance(v, (bool, int, float, str)) for v in value):
+        return list(value)
+    return None
 
 
 def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
@@ -99,15 +118,24 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
             destinations.append(p.name())
             continue
         stype = PARAM_TYPES.get(p.type())
-        optional = _is_optional(p)
-        if stype is None:
-            if optional:
-                continue  # unsupported optional parameter: just leave it out
+        optional = _has_flag(p, "Optional")
+        if stype is None or _has_flag(p, "Hidden"):
+            if optional or _has_flag(p, "Hidden"):
+                continue  # unsupported optional / hidden parameter: leave it out
             return None  # unsupported required parameter: skip the algorithm
         meta: dict[str, Any] = {"processing_type": p.type()}
+        if _has_flag(p, "Advanced"):
+            meta["advanced"] = True
         if p.type() == "enum":
             meta["choices"] = list(p.options())
-        default = p.defaultValue()
+        if p.type() == "number" and _is_integer_number(p):
+            stype = T.INTEGER
+        if p.type() in ("number", "distance", "area", "volume", "duration", "scale"):
+            for key in ("minimum", "maximum"):
+                v = getattr(p, key, lambda: None)()
+                if isinstance(v, (int, float)) and abs(v) < 1e12:
+                    meta[key[:3]] = v
+        default = _json_safe(p.defaultValue())
         inputs.append(
             SocketDef(p.name(), stype, label=p.description(), default=default, optional=optional, meta=meta)
         )
@@ -124,8 +152,7 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
         params = {k: v for k, v in values.items() if v is not None}
         for d in destinations:
             params[d] = "TEMPORARY_OUTPUT"
-        context = QgsProcessingContext()
-        context.setProject(QgsProject.instance())
+        context = make_context(ctx)
         feedback = ctx.feedback or QgsProcessingFeedback()
         result = processing.run(alg_id, params, context=context, feedback=feedback, is_child_algorithm=True)
         return {o.name: _take_output(result.get(o.name), o.type, context) for o in outputs}
@@ -144,8 +171,8 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
 
 
 def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -> Any:
-    """Keep temporary result layers alive after the processing context ends,
-    and hand them to the main thread (results are created in a worker)."""
+    """Keep temporary result layers alive after the processing context ends.
+    They stay in the worker thread; runtime.release() frees them after the run."""
     if stype not in LAYER_TYPES or not isinstance(value, str):
         return value
     layer = QgsProcessingUtils.mapLayerFromString(value, context)
@@ -154,8 +181,6 @@ def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -
     store = context.temporaryLayerStore()
     if store.mapLayer(layer.id()) is not None:
         layer = store.takeMapLayer(layer)
-    if isinstance(layer, QgsMapLayer):
-        layer.moveToThread(QCoreApplication.instance().thread())
     return layer
 
 
