@@ -12,7 +12,7 @@ Nothing is written to disk until you export.
 - Only changed parts of the graph re-run (cached results)
 - External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) become nodes
   with a small YAML file. See [docs/node-packs.md](docs/node-packs.md)
-- QGIS 3.34+ and QGIS 4 · Windows, Linux, macOS
+- QGIS 3.28+ and QGIS 4 · Windows, Linux, macOS
 
 ![QNodes editor](docs/images/editor.png)
 

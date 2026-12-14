@@ -1,4 +1,4 @@
-"""Small shims so the same code runs on QGIS 3.34+ (Qt5) and QGIS 4 (Qt6).
+"""Small shims so the same code runs on QGIS 3.28+ (Qt5) and QGIS 4 (Qt6).
 
 Rules used everywhere in QNodes:
 - import Qt only through `qgis.PyQt`
@@ -21,7 +21,7 @@ def _first(*candidates):
 
 NO_GEOMETRY = _first(
     lambda: Qgis.FeatureRequestFlag.NoGeometry,  # 3.36+ / 4.x
-    lambda: QgsFeatureRequest.NoGeometry,  # 3.34
+    lambda: QgsFeatureRequest.NoGeometry,  # 3.28 - 3.34
 )
 
 QGIS_VERSION_INT = Qgis.QGIS_VERSION_INT if hasattr(Qgis, "QGIS_VERSION_INT") else 0

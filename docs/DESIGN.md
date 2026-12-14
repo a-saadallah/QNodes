@@ -8,7 +8,7 @@ full data.
 
 | Topic | Decision |
 |---|---|
-| QGIS versions | 3.34+ (Qt5) and QGIS 4 (Qt6) from **one codebase** |
+| QGIS versions | 3.28+ (Qt5) and QGIS 4 (Qt6) from **one codebase** |
 | Platforms | Windows, Linux, macOS. External tools declare executables per OS; nodes for tools missing on the current OS are shown greyed out |
 | Main use | Vector workflows first, then raster / remote sensing, then point clouds |
 | Running | **Live** (automatic, preview data only), **Run preview** and **Run full** |
@@ -123,8 +123,9 @@ Both are versioned from day one because other people will write graphs and packs
 - Always use fully scoped enums: `Qt.AlignmentFlag.AlignLeft`, `QgsTask.Flag.CanCancel`.
 - `exec()`, never `exec_()`. Mouse events: `event.position()` with fallback to `event.pos()`.
 - QGIS enums that moved to `Qgis.*` in 3.36 go through `plugins/qnodes/compat.py`.
-- CI runs a smoke test in the official QGIS Docker images (`qgis/qgis:3.40` and `latest`,
-  which is QGIS 4 / Qt6).
+- CI runs the QGIS tests in the official Docker images: 3.28 (oldest supported), 3.40 and
+  `latest` (QGIS 4 / Qt6).
+- Point cloud *sampling* uses the PDAL Processing algorithms, which need QGIS 3.32+.
 
 ## Roadmap
 

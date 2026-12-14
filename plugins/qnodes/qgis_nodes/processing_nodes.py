@@ -79,7 +79,7 @@ SKIP_ALGORITHMS = {
 
 
 def _has_flag(param, name: str) -> bool:
-    """Parameter flag check that works on QGIS 3.34 (Flag*) and 3.36+/4.x (Qgis.*)."""
+    """Parameter flag check that works on QGIS 3.28-3.34 (Flag*) and 3.36+/4.x (Qgis.*)."""
     try:
         from qgis.core import Qgis
 
