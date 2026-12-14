@@ -4,7 +4,7 @@ A node pack is a folder of manifest files (`.yaml`, `.yml` or `.json`). Each man
 one command-line tool into a node. No Python needed.
 
 QNodes loads packs from:
-- `qnodes/nodepacks/` (bundled with the plugin)
+- `plugins/qnodes/nodepacks/` (bundled with the plugin)
 - `<QGIS profile>/qnodes/nodepacks/` (your own; these override bundled ones with the same `id`)
 
 ## Example

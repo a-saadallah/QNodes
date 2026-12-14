@@ -21,8 +21,15 @@ Nothing is written to disk until you export.
 
 ## Install
 
-QGIS needs the **plugin zip**, not the repository: the plugin is the `qnodes/` folder
-inside it. Installing a clone or GitHub's "Download ZIP" gives *"Missing metadata file"*.
+The plugin is the `plugins/qnodes/` folder. QGIS treats every folder in a plugin path as
+a plugin, so installing the repository itself (a clone, or GitHub's "Download ZIP") gives
+*"Missing metadata file"*. Use one of these:
+
+**From your clone (best for development):** set the environment variable
+`QGIS_PLUGINPATH` to the repository's **`plugins`** folder (not the repository root), e.g.
+`C:\dev\QNodes\plugins`, and restart QGIS. Code changes then only need a plugin reload.
+
+**From a zip:**
 
 1. Get `qnodes-<version>.zip`: from the latest
    [CI run](https://github.com/a-saadallah/QNodes/actions) (artifact *qnodes-plugin-zip*),
@@ -30,7 +37,7 @@ inside it. Installing a clone or GitHub's "Download ZIP" gives *"Missing metadat
 2. In QGIS: *Plugins › Manage and Install Plugins › Install from ZIP*.
 3. Open *Plugins › QNodes › QNodes Editor*.
 
-For development, link the source folder instead (see below).
+Alternatively, `python scripts/deploy.py` links `plugins/qnodes` into your QGIS profile.
 
 ## Using the editor
 
@@ -72,8 +79,9 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The core tests need no QGIS. To try the plugin in QGIS, link the source folder into your QGIS
-profile (on Windows a junction is used, so no admin rights are needed):
+The core tests need no QGIS. To try the plugin in QGIS, set `QGIS_PLUGINPATH` to the
+`plugins` folder (see Install), or link the plugin into your QGIS profile (on Windows a
+junction is used, so no admin rights are needed):
 
 ```bash
 python scripts/deploy.py
@@ -95,7 +103,7 @@ Windows, Linux and macOS. Adjust the Windows path to your QGIS version.
 ## Project layout
 
 ```
-qnodes/            the plugin (this folder is what gets installed)
+plugins/qnodes/    the plugin (this folder is what gets installed)
   core/            engine, graph, sampling, manifests (pure Python, no QGIS)
   qgis_nodes/      Processing nodes, layer inputs, viewer, export
   ui/              dock, editor, background task

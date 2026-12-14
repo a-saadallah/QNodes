@@ -19,7 +19,7 @@ full data.
 ## Architecture
 
 ```
-qnodes/
+plugins/qnodes/
   core/            pure Python, no QGIS imports, unit-tested with pytest
     sockets.py     socket types + implicit conversions
     registry.py    NodeType, NodeRegistry, NodeContext, RunPolicy
@@ -122,7 +122,7 @@ Both are versioned from day one because other people will write graphs and packs
 - Import Qt only via `qgis.PyQt`.
 - Always use fully scoped enums: `Qt.AlignmentFlag.AlignLeft`, `QgsTask.Flag.CanCancel`.
 - `exec()`, never `exec_()`. Mouse events: `event.position()` with fallback to `event.pos()`.
-- QGIS enums that moved to `Qgis.*` in 3.36 go through `qnodes/compat.py`.
+- QGIS enums that moved to `Qgis.*` in 3.36 go through `plugins/qnodes/compat.py`.
 - CI runs a smoke test in the official QGIS Docker images (`qgis/qgis:3.40` and `latest`,
   which is QGIS 4 / Qt6).
 

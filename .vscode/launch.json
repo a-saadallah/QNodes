@@ -7,7 +7,7 @@
       "request": "attach",
       "connect": { "host": "localhost", "port": 5678 },
       "pathMappings": [
-        { "localRoot": "${workspaceFolder}/qnodes", "remoteRoot": "${workspaceFolder}/qnodes" }
+        { "localRoot": "${workspaceFolder}/plugins/qnodes", "remoteRoot": "${workspaceFolder}/plugins/qnodes" }
       ],
       "justMyCode": true
     },

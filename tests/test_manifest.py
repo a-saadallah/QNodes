@@ -58,7 +58,7 @@ def test_invalid_manifests():
 
 
 def test_example_packs_load():
-    manifests, errors = discover_manifests(ROOT / "qnodes" / "nodepacks")
+    manifests, errors = discover_manifests(ROOT / "plugins" / "qnodes" / "nodepacks")
     assert errors == []
     assert {m.id for m in manifests} >= {"cloudcompare.sor_filter", "snap.calibrate"}
 

@@ -7,11 +7,12 @@ license = { text = "GPL-2.0-or-later" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["plugins"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py39"
-extend-exclude = ["qnodes/nodepacks"]
+extend-exclude = ["plugins/qnodes/nodepacks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
@@ -20,3 +21,6 @@ ignore = ["E741"]
 [tool.ruff.lint.per-file-ignores]
 # QGIS test scripts: QGIS must be initialised before most imports; compact script style.
 "tests_qgis/*" = ["E402", "E701", "E702"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["qnodes"]

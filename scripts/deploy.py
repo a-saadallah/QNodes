@@ -1,6 +1,6 @@
 """Developer helper.
 
-    python scripts/deploy.py            link qnodes/ into your QGIS profile (edit code, reload plugin)
+    python scripts/deploy.py            link plugins/qnodes/ into your QGIS profile (edit code, reload plugin)
     python scripts/deploy.py --zip      build dist/qnodes-<version>.zip for "Install from ZIP"
 
 Options: --profile NAME (default: default), --qgis QGIS3|QGIS4 (default: every one found).
@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "qnodes"
+PLUGIN = ROOT / "plugins" / "qnodes"
 
 
 def qgis_base() -> Path:
