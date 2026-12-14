@@ -19,6 +19,19 @@ Nothing is written to disk until you export.
 > **Status: early development (0.1).** The engine, sampling, Processing nodes, external
 > tool runner and node editor work. See the roadmap in [docs/DESIGN.md](docs/DESIGN.md).
 
+## Install
+
+QGIS needs the **plugin zip**, not the repository: the plugin is the `qnodes/` folder
+inside it. Installing a clone or GitHub's "Download ZIP" gives *"Missing metadata file"*.
+
+1. Get `qnodes-<version>.zip`: from the latest
+   [CI run](https://github.com/a-saadallah/QNodes/actions) (artifact *qnodes-plugin-zip*),
+   or build it with `python scripts/deploy.py --zip` (written to `dist/`).
+2. In QGIS: *Plugins › Manage and Install Plugins › Install from ZIP*.
+3. Open *Plugins › QNodes › QNodes Editor*.
+
+For development, link the source folder instead (see below).
+
 ## Using the editor
 
 | Action | How |
