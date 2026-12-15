@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .registry import NodeRegistry, RunPolicy
-from .sockets import can_connect
+from .sockets import can_link
 
 FORMAT_NAME = "qnodes-graph"
 FORMAT_VERSION = 1
@@ -112,21 +112,34 @@ class Graph:
         dst = self._node(to_node)
         src_def = self.registry.get(src.type_id).output(from_socket)
         dst_def = self.registry.get(dst.type_id).input(to_socket)
-        if not can_connect(src_def.type, dst_def.type):
+        if not can_link(src_def, dst_def):
             raise GraphError(
                 f"cannot connect {src_def.type.value} -> {dst_def.type.value} "
                 f"({from_node}.{from_socket} -> {to_node}.{to_socket})"
             )
         if from_node == to_node or to_node in self.upstream(from_node):
             raise GraphError("link would create a cycle")
-        # An input accepts one link: replace any existing one.
-        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
         link = Link(from_node, from_socket, to_node, to_socket)
+        if dst_def.multi:
+            # Multi-input: links are kept in the order they were made; no duplicates.
+            if link not in self.links:
+                self.links.append(link)
+            return link
+        # A normal input accepts one link: replace any existing one.
+        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
         self.links.append(link)
         return link
 
     def disconnect(self, to_node: str, to_socket: str) -> None:
+        """Remove every link into this input."""
         self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
+
+    def remove_link(self, link: Link) -> None:
+        self.links = [l for l in self.links if l != link]
+
+    def links_into(self, node_id: str, socket: str) -> list[Link]:
+        """Links into one input, in order (several for a multi-input)."""
+        return [l for l in self.links if l.to_node == node_id and l.to_socket == socket]
 
     def set_value(self, node_id: str, socket: str, value: Any) -> None:
         node = self._node(node_id)

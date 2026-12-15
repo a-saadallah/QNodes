@@ -53,10 +53,21 @@ Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile
 | Run a manual node | Click its ▶ badge |
 | Duplicate · copy/paste | **Shift+D** · **Ctrl+C / Ctrl+V** |
 | Mute · collapse · delete | **M** · **H** (or the header arrow) · **X / Del** |
+| All parameters of a node | Double-click the node body, or right-click › *Parameters…*: QGIS's own Processing panel (field mapping, aggregates, ƒ data-defined buttons, …) |
+| Pick a field or band | Click the field: lists the fields/bands of the layer connected upstream (several can be ticked where allowed) |
+| Write an expression | Click an expression field: QGIS expression builder with the upstream fields and sample values |
+| Data-defined value | **Alt+click** a value marked data-defined, or connect a String node (its text is the expression) |
+| Extent · point · CRS | Click: map canvas extent, draw/click on the map, a layer's extent, or the CRS picker. Or connect a layer to an extent/CRS input |
+| Several layers into one input | Pill-shaped sockets take any number of links (Merge, Raster calculator, …) |
 | Rename a node | Double-click its header |
 | Frame all · selected | **Home** · **F** |
 | Undo · redo | **Ctrl+Z** · **Ctrl+Shift+Z** |
 | Pan · zoom | Middle-drag or **Alt**+drag · mouse wheel |
+
+Every Processing algorithm QGIS offers is a node (~400 in a standard install, more with
+plugins), with every parameter type. Left out on purpose: algorithms that edit a layer or
+the project in place (QNodes never changes your data) and selection tools. Algorithms QGIS
+marks as main-thread-only (layouts, some exports, Execute SQL) start as manual nodes.
 
 Badges: green = up to date, dark green = from cache, ▶ = manual node waiting, red = error
 (hover for the message). The orange tag shows results computed on a preview sample.

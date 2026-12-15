@@ -18,7 +18,7 @@ from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 from ..core.engine import NodeResult, Status
 from ..core.graph import Graph, GraphError, Link
 from ..core.registry import NodeRegistry
-from ..core.sockets import SocketDef, SocketType, can_connect
+from ..core.sockets import SocketDef, SocketType, can_link
 from .items import LinkItem, NodeItem, SocketItem
 
 try:  # Qt5: QtWidgets, Qt6: QtGui
@@ -98,6 +98,11 @@ class GraphScene(QGraphicsScene):
         self._moved = False
         self._viewer_cycle: dict[str, int] = {}
         self.search_opener: Callable[..., None] | None = None  # set by the view
+        # What each node output looked like in the last run (fields, bands, ...):
+        # (node id, output name) -> qgis_nodes.schemas.Schema (or a list of them).
+        self.schemas: dict[tuple[str, str], Any] = {}
+        self.qgis_iface = None  # set by the dock; None in tests
+        self._map_tool = None
         self.setSceneRect(QRectF(-20000, -20000, 40000, 40000))
         self.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
 
@@ -365,6 +370,19 @@ class GraphScene(QGraphicsScene):
         else:
             self.graphEdited.emit(True)
 
+    def set_values(self, node_id: str, values: dict[str, Any], text: str = "Edit parameters") -> None:
+        """Several values in one undo step (parameter panel)."""
+        node = self.graph.nodes[node_id]
+        changed = {k: v for k, v in values.items() if node.values.get(k) != v}
+        if not changed:
+            return
+
+        def do():
+            node.values.update(changed)
+            self.node_items[node_id].relayout()
+
+        self._edit(text, do)
+
     def rename_node(self, node_id: str, label: str | None) -> None:
         def do():
             self.graph.nodes[node_id].label = label
@@ -433,7 +451,7 @@ class GraphScene(QGraphicsScene):
 
         def do():
             for link in hits:
-                self.graph.disconnect(link.to_node, link.to_socket)
+                self.graph.remove_link(link)
             self._refresh_linked_inputs({l.to_node for l in hits})
 
         self._edit("Cut links", do)
@@ -443,10 +461,12 @@ class GraphScene(QGraphicsScene):
         origin = sock
         if not sock.is_output:
             # Dragging out of a connected input picks the link up (as in Blender).
-            existing = next((l for l in self.graph.incoming(sock.node_id) if l.to_socket == sock.name), None)
+            # A multi-input gives up its last link.
+            links = self.graph.links_into(sock.node_id, sock.name)
+            existing = links[-1] if links else None
             if existing is not None:
                 src = self.node_items[existing.from_node].socket(True, existing.from_socket)
-                self.graph.disconnect(existing.to_node, existing.to_socket)
+                self.graph.remove_link(existing)
                 self._refresh_linked_inputs({sock.node_id})
                 if src is not None:
                     origin = src
@@ -461,7 +481,7 @@ class GraphScene(QGraphicsScene):
         if other.is_output == origin.is_output or other.node_item is origin.node_item:
             return False
         out, inp = (origin, other) if origin.is_output else (other, origin)
-        return can_connect(out.sdef.type, inp.sdef.type)
+        return can_link(out.sdef, inp.sdef)
 
     def _mark_compatible(self, origin: SocketItem | None) -> None:
         for item in self.node_items.values():
@@ -526,11 +546,7 @@ class GraphScene(QGraphicsScene):
             (
                 s
                 for s in candidates
-                if (
-                    can_connect(origin.sdef.type, s.type)
-                    if origin.is_output
-                    else can_connect(s.type, origin.sdef.type)
-                )
+                if (can_link(origin.sdef, s) if origin.is_output else can_link(s, origin.sdef))
             ),
             None,
         )
@@ -556,10 +572,8 @@ class GraphScene(QGraphicsScene):
         def ok(node_type) -> bool:
             sockets = node_type.inputs if origin.is_output else node_type.outputs
             if origin.is_output:
-                return any(can_connect(origin.sdef.type, s.type) and s.type != T.ANY for s in sockets) or any(
-                    s.type == T.ANY for s in sockets
-                )
-            return any(can_connect(s.type, origin.sdef.type) for s in sockets)
+                return any(can_link(origin.sdef, s) for s in sockets)
+            return any(can_link(s, origin.sdef) for s in sockets)
 
         return ok
 
@@ -643,12 +657,15 @@ class GraphScene(QGraphicsScene):
             act.setData(i)
         chosen = menu.exec(screen_pos)
         if chosen is not None:
-            # Processing enums use indexes; manifest choices use the string itself.
+            # Processing enums use indexes (or the option text, "static strings");
+            # manifest choices use the string itself.
             value = chosen.data() if sdef.type == T.INTEGER else choices[chosen.data()]
             self.set_value(item.node.id, sdef.name, value)
 
     def browse_file(self, item: NodeItem, sdef: SocketDef) -> None:
-        if sdef.meta.get("widget") == "save_file" or sdef.meta.get("processing_type", "").endswith(
+        if sdef.meta.get("widget") == "folder":
+            path = QFileDialog.getExistingDirectory(None, sdef.display_name)
+        elif sdef.meta.get("widget") == "save_file" or sdef.meta.get("processing_type", "").endswith(
             "Destination"
         ):
             path, _ = QFileDialog.getSaveFileName(None, sdef.display_name)
@@ -656,6 +673,108 @@ class GraphScene(QGraphicsScene):
             path, _ = QFileDialog.getOpenFileName(None, sdef.display_name)
         if path:
             self.set_value(item.node.id, sdef.name, path)
+
+    # ---- upstream layers (field / band / expression pickers, parameter panel) ---------
+
+    def iface(self):
+        if self.qgis_iface is not None:
+            return self.qgis_iface
+        try:
+            from qgis.utils import iface
+        except ImportError:  # pragma: no cover
+            return None
+        return iface
+
+    def dialog_parent(self):
+        views = self.views()
+        return views[0].window() if views else None
+
+    def keep_map_tool(self, tool) -> None:
+        self._map_tool = tool  # keeps a canvas tool alive while it is in use
+
+    def capture_outputs(self, results: dict[str, NodeResult]) -> None:
+        """Main thread, after a run: remember what each layer output looks like."""
+        from ..qgis_nodes import schemas
+
+        for nid, r in results.items():
+            if not r.has_outputs:
+                continue
+            for name, value in r.outputs.items():
+                s = schemas.capture(value)
+                if s is not None:
+                    self.schemas[(nid, name)] = s
+        for key in [k for k in self.schemas if k[0] not in self.graph.nodes]:
+            del self.schemas[key]
+
+    def upstream_layers(self, node_id: str, input_name: str) -> list:
+        """Layers connected to an input, for pickers: the project layer of a layer
+        input node, or a preview of what the upstream node produced in the last run."""
+        from ..qgis_nodes import schemas
+
+        out = []
+        for link in self.graph.links_into(node_id, input_name):
+            src = self.graph.nodes.get(link.from_node)
+            if src is None:
+                continue
+            layer_type = next((k for k, v in LAYER_INPUTS.items() if v == src.type_id), None)
+            if layer_type is not None:
+                layer = schemas.from_layer_ref(src.values.get("layer"), layer_type)
+                if layer is not None:
+                    out.append(layer)
+                continue
+            s = self.schemas.get((link.from_node, link.from_socket))
+            for one in s if isinstance(s, list) else [s]:
+                layer = one.make() if one is not None else None
+                if layer is not None:
+                    out.append(layer)
+        return out
+
+    def open_parameters(self, item: NodeItem, focus: str | None = None) -> None:
+        """The node's full parameter panel (QGIS Processing widgets)."""
+        if item.node_type is None:
+            return
+        from qgis.core import QgsApplication
+
+        if QgsApplication.processingRegistry().algorithmById(item.node.type_id) is None:
+            self.show_message("This node has no parameter panel: edit its fields directly.")
+            return
+        from .params_dialog import ParametersDialog
+
+        dlg = ParametersDialog(self, item, focus, self.dialog_parent())
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()  # frees its preview layers
+
+    def edit_field(self, item: NodeItem, sdef: SocketDef, screen_pos, alt: bool = False) -> bool:
+        """Open the special editor for a field, if it has one. Returns False for plain fields."""
+        from . import pickers
+
+        widget = sdef.meta.get("widget")
+        value = item.node.values.get(sdef.name, sdef.default)
+        if alt and sdef.meta.get("dynamic"):
+            pickers.edit_data_defined(self, item, sdef)
+        elif widget == "processing" or isinstance(value, dict):
+            self.open_parameters(item, focus=sdef.name)
+        elif widget == "field":
+            pickers.pick_field(self, item, sdef, screen_pos)
+        elif widget == "band":
+            pickers.pick_band(self, item, sdef, screen_pos)
+        elif widget == "expression":
+            pickers.edit_expression(self, item, sdef)
+        elif widget == "crs":
+            pickers.pick_crs(self, item, sdef)
+        elif widget == "extent":
+            pickers.pick_extent(self, item, sdef, screen_pos)
+        elif widget == "point":
+            pickers.pick_point(self, item, sdef, screen_pos)
+        elif widget == "color":
+            pickers.pick_color(self, item, sdef)
+        elif sdef.meta.get("choices") and sdef.meta.get("multiple"):
+            pickers.pick_choices(self, item, sdef)
+        else:
+            return False
+        return True
 
     # ---- run feedback ------------------------------------------------------------------
 

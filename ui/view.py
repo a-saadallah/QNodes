@@ -211,6 +211,7 @@ class GraphView(QGraphicsView):
             menu.addAction("Mute / unmute\tM", self.gscene.toggle_mute)
             menu.addAction("Collapse / expand\tH", self.gscene.toggle_collapsed)
             if isinstance(item, NodeItem):
+                menu.addAction("Parameters…\tDouble-click", lambda: self.gscene.open_parameters(item))
                 menu.addAction("Rename…", item.open_title_editor)
                 menu.addAction(
                     "Show in viewer\tCtrl+Shift+click", lambda: self.gscene.connect_to_viewer(item)

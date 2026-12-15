@@ -73,6 +73,11 @@ def clamp(sdef: SocketDef, value: float) -> float:
 
 def coerce(sdef: SocketDef, text: str) -> Any:
     """Turn what the user typed into a value for this socket. Raises ValueError."""
+    if sdef.meta.get("multiple"):
+        parts = [p.strip() for p in text.split(",") if p.strip()]
+        if sdef.type == SocketType.INTEGER or sdef.meta.get("widget") == "band":
+            return [int(round(parse_number(p))) for p in parts]
+        return parts if parts or not sdef.optional else None
     if sdef.type == SocketType.INTEGER:
         return int(round(clamp(sdef, parse_number(text))))
     if sdef.type == SocketType.NUMBER:
@@ -97,8 +102,41 @@ def format_number(value: Any, integer: bool = False) -> str:
     return f"{v:.3f}"
 
 
+# Marker key of QGIS values stored as JSON (see qgis_nodes/qvalues.py).
+QGIS_VALUE_KEY = "$qgis"
+
+
+def summarize(value: Any) -> str:
+    """Short text for values that are not plain numbers or strings."""
+    if isinstance(value, dict):
+        kind = value.get(QGIS_VALUE_KEY)
+        if kind == "property":
+            expr = value.get("expression") or value.get("field")
+            if expr:
+                return f"ƒ {expr}"
+            return "—" if value.get("value") is None else str(value["value"])
+        if kind == "source":
+            return summarize(value.get("source"))
+        return "{…}"
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return "—"
+        if all(isinstance(v, (str, int, float, bool)) for v in value):
+            return ", ".join(str(v) for v in value)
+        return f"{len(value)} item{'s' if len(value) != 1 else ''}"
+    return "" if value is None else str(value)
+
+
 def format_value(sdef: SocketDef, value: Any) -> str:
+    if isinstance(value, (dict, list, tuple)) and not (
+        sdef.meta.get("choices") and isinstance(value, (list, tuple))
+    ):
+        return summarize(value)
     choices = sdef.meta.get("choices")
+    if choices and isinstance(value, (list, tuple)):
+        return summarize(
+            [format_value(SocketDef(sdef.name, sdef.type, meta={"choices": choices}), v) for v in value]
+        )
     if choices:
         try:
             return str(choices[int(value)]) if not isinstance(value, str) else value

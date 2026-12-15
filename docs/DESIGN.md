@@ -140,7 +140,10 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Add-node search menu (Shift+A / Tab), link-drag search for fitting nodes
 - [x] Node status badges (cached / running / blocked / error / preview), timings
 - [ ] "Draw preview region" map tool
-- [ ] Field picker for attribute-name inputs (from the upstream layer)
+- [x] Field / band pickers from the upstream layer, expression builder with upstream fields
+- [x] Every Processing parameter type: QGIS's own parameter panel per node, multi-input
+      sockets, data-defined values (stored or linked), layers as extent/CRS, JSON codec for
+      QGIS values, main-thread-only algorithms called safely from background runs
 - [ ] Frames / comments, reroute points, node groups UI
 - [x] Undo/redo, copy/paste, duplicate, mute, collapse, cut links, layer drag & drop
 - [x] Thread-safe runs: each run gets its own copies of project layers; results are

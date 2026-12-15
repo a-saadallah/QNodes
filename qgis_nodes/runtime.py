@@ -84,10 +84,29 @@ def prepare_resources(graph) -> dict[str, Any]:
 # ---- worker thread ---------------------------------------------------------------
 
 
+def layers_in_value(value: Any):
+    """Layers in a value: a layer, or a list of them (multi-inputs, multi-layer outputs)."""
+    if isinstance(value, QgsMapLayer):
+        yield value
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from layers_in_value(v)
+
+
 def adopt(value: Any) -> Any:
-    """Pull a released layer into the current thread (no-op for other values)."""
-    if isinstance(value, QgsMapLayer) and value.thread() is None:  # no thread affinity
-        value.moveToThread(QThread.currentThread())
+    """Pull released layers into the current thread (no-op for other values)."""
+    for layer in layers_in_value(value):
+        if layer.thread() is None:  # no thread affinity
+            layer.moveToThread(QThread.currentThread())
+    return value
+
+
+def let_go(value: Any) -> Any:
+    """Release the layers in a value that the current thread owns (so another thread can adopt them)."""
+    me = QThread.currentThread()
+    for layer in layers_in_value(value):
+        if layer.thread() == me:
+            layer.moveToThread(None)
     return value
 
 
@@ -96,9 +115,12 @@ def project_layer(ctx: NodeContext, ref: str) -> QgsMapLayer | None:
     return adopt(layer) if layer is not None else None
 
 
-def make_context(ctx: NodeContext | None) -> QgsProcessingContext:
-    """A processing context that does not touch the project (it lives in the main thread)."""
+def make_context(ctx: NodeContext | None, with_project: bool = False) -> QgsProcessingContext:
+    """A processing context. It only gets the project (which lives in the main thread)
+    when `with_project` is set, and that is only done for calls made on the main thread."""
     context = QgsProcessingContext()
+    if with_project:
+        context.setProject(QgsProject.instance())
     if ctx is not None:
         tc = ctx.resources.get(TRANSFORM_KEY)
         if tc is not None:
@@ -111,8 +133,7 @@ def make_context(ctx: NodeContext | None) -> QgsProcessingContext:
 
 def _layers_in(outputs: dict[str, Any]):
     for v in outputs.values():
-        if isinstance(v, QgsMapLayer):
-            yield v
+        yield from layers_in_value(v)
 
 
 def release(engine, results: dict, resources: dict | None = None) -> None:

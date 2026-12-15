@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tests_qgis/smoke_test.py
       - run: python3 tests_qgis/editor_test.py
+      - run: python3 tests_qgis/params_test.py
 
   package:
     name: Plugin zip

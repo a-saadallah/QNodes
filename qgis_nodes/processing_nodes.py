@@ -1,8 +1,20 @@
 """Turn every QGIS Processing algorithm into a node type.
 
-This gives QNodes ~1000 nodes (native, GDAL, GRASS, PDAL, SAGA, ...) for free.
+This gives QNodes every algorithm QGIS has (native, GDAL, GRASS, PDAL, plugin
+providers, ...). Every parameter type is supported:
+
+- Data and simple values become sockets with an inline field: layers
+  (several layers = multi-input socket), numbers, booleans, text, choices,
+  fields and bands (listed from the connected layer), expressions (edited in
+  the QGIS expression builder), CRS, extent, point, file.
+- Data-defined ("dynamic") parameters also take an expression: from a link,
+  Alt+click, or the ƒ button in the parameter panel.
+- Everything else (field mapping, aggregates, matrices, layouts, the raster
+  calculator expression, plugin-specific widgets, ...) is a setting edited
+  with QGIS's own Processing widget in the node's parameter panel.
+
 Parameter types are matched by their type *string*, which is stable across
-QGIS 3.x and 4.x.
+QGIS 3.x and 4.x and also covers types added by plugins.
 """
 
 from __future__ import annotations
@@ -11,6 +23,8 @@ from typing import Any
 
 from qgis.core import (
     QgsApplication,
+    QgsCoordinateReferenceSystem,
+    QgsMapLayer,
     QgsProcessingAlgorithm,
     QgsProcessingContext,
     QgsProcessingFeedback,
@@ -19,10 +33,11 @@ from qgis.core import (
 
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sockets import SocketDef, SocketType
-from .runtime import make_context
+from . import mainthread, qvalues, runtime
 
 T = SocketType
 
+# Parameter type -> socket type, for parameters that get a socket.
 PARAM_TYPES: dict[str, SocketType] = {
     "source": T.VECTOR,
     "vector": T.VECTOR,
@@ -30,6 +45,7 @@ PARAM_TYPES: dict[str, SocketType] = {
     "pointcloud": T.POINTCLOUD,
     "mesh": T.MESH,
     "layer": T.ANY,
+    "multilayer": T.ANY,  # refined from the layer type
     "number": T.NUMBER,
     "distance": T.NUMBER,
     "area": T.NUMBER,
@@ -46,7 +62,34 @@ PARAM_TYPES: dict[str, SocketType] = {
     "extent": T.EXTENT,
     "file": T.FILE,
     "point": T.STRING,
-    "datetime": T.STRING,
+    "geometry": T.STRING,
+    "color": T.STRING,
+}
+
+# Inline editor for parameter types that are not plain text/number fields.
+WIDGETS: dict[str, str] = {
+    "field": "field",
+    "band": "band",
+    "expression": "expression",
+    "crs": "crs",
+    "extent": "extent",
+    "point": "point",
+    "geometry": "geometry",
+    "color": "color",
+}
+
+# Settings that may refer to project layers, layouts or themes: these
+# algorithms run on the main thread with the project attached.
+PROJECT_TYPES = {
+    "layout",
+    "layoutitem",
+    "maptheme",
+    "tininputlayers",
+    "dxflayers",
+    "alignrasterlayers",
+    "vectortilewriterlayers",
+    "idw_interpolation_data",
+    "annotation",
 }
 
 OUTPUT_TYPES: dict[str, SocketType] = {
@@ -55,15 +98,20 @@ OUTPUT_TYPES: dict[str, SocketType] = {
     "outputPointCloud": T.POINTCLOUD,
     "outputMesh": T.MESH,
     "outputMapLayer": T.ANY,
+    "outputLayer": T.ANY,
+    "outputMultilayer": T.ANY,
     "outputNumber": T.NUMBER,
     "outputString": T.STRING,
     "outputBoolean": T.BOOL,
     "outputFile": T.FILE,
     "outputHtml": T.FILE,
     "outputFolder": T.FILE,
+    "outputVectorTile": T.FILE,
+    "outputVariant": T.ANY,
 }
 
 LAYER_TYPES = {T.VECTOR, T.RASTER, T.POINTCLOUD, T.MESH, T.ANY}
+NUMBER_TYPES = {"number", "distance", "area", "volume", "duration", "scale"}
 
 # Algorithms that change their input data in place (QNodes is non-destructive)
 # or only make sense interactively. Extend as needed.
@@ -75,7 +123,40 @@ SKIP_ALGORITHMS = {
     "native:createspatialindex",
     "native:setlayerencoding",
     "native:loadlayer",
+    "native:setlayerstyle",
+    "native:setprojectvariable",
+    "native:savelog",
+    "native:raiseexception",
+    "native:raisewarning",
+    "native:raisemessage",
+    # Selection tools: they would only select features in a private copy.
+    "native:selectbylocation",
+    "native:selectwithindistance",
+    "qgis:selectbyattribute",
+    "qgis:selectbyexpression",
+    "qgis:randomselection",
+    "qgis:randomselectionwithinsubsets",
+    "qgis:eliminateselectedpolygons",
+    # Change the input layer or the project in place.
+    "native:createattributeindex",
+    "native:transferannotationsfrommain",
 }
+
+# QgsProcessing.SourceType values (stable ints in QGIS 3 and 4).
+_SOURCE_TYPE_SOCKET = {
+    -1: T.VECTOR,
+    0: T.VECTOR,
+    1: T.VECTOR,
+    2: T.VECTOR,
+    5: T.VECTOR,
+    3: T.RASTER,
+    4: T.FILE,
+}
+_SOURCE_TYPE_SOCKET.update({6: T.MESH, 8: T.POINTCLOUD})
+
+
+def _int(e: Any) -> int:
+    return int(e.value) if hasattr(e, "value") else int(e)
 
 
 def _has_flag(param, name: str) -> bool:
@@ -90,6 +171,15 @@ def _has_flag(param, name: str) -> bool:
         return bool(param.flags() & getattr(QgsProcessingParameterDefinition, f"Flag{name}"))
 
 
+def _alg_flag(alg, name: str) -> bool:
+    try:
+        from qgis.core import Qgis
+
+        return bool(alg.flags() & getattr(Qgis.ProcessingAlgorithmFlag, name))
+    except AttributeError:
+        return bool(alg.flags() & getattr(QgsProcessingAlgorithm, f"Flag{name}", 0))
+
+
 def _is_integer_number(param) -> bool:
     try:
         from qgis.core import Qgis
@@ -101,61 +191,157 @@ def _is_integer_number(param) -> bool:
         return param.dataType() == QgsProcessingParameterNumber.Integer
 
 
-def _json_safe(value: Any) -> Any:
-    """Defaults end up in .qgn files: keep only plain JSON values."""
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, (list, tuple)) and all(isinstance(v, (bool, int, float, str)) for v in value):
-        return list(value)
-    return None
+def _call(obj, name: str, default: Any = None) -> Any:
+    fn = getattr(obj, name, None)
+    if fn is None:
+        return default
+    try:
+        return fn()
+    except Exception:
+        return default
+
+
+def _default(param) -> Any:
+    """Defaults end up in .qgn files: store them as JSON."""
+    value = param.defaultValue()
+    try:
+        return qvalues.encode(value)
+    except TypeError:
+        return None
+
+
+def socket_for_parameter(p) -> SocketDef | None:
+    """The input socket for a Processing parameter (None: hidden)."""
+    if _has_flag(p, "Hidden"):
+        return None
+    ptype = p.type()
+    meta: dict[str, Any] = {"processing_type": ptype}
+    if _has_flag(p, "Advanced"):
+        meta["advanced"] = True
+    stype = PARAM_TYPES.get(ptype)
+    if stype is None:
+        # A setting with its own Processing widget (field mapping, aggregates, matrix,
+        # layouts, plugin types, ...). Edited in the parameter panel, no socket.
+        stype = T.ANY
+        meta.update(widget="processing", no_socket=True)
+    if ptype in WIDGETS:
+        meta["widget"] = WIDGETS[ptype]
+    parent = _call(p, "parentLayerParameterName")
+    if parent:
+        meta["parent"] = parent
+
+    if ptype == "multilayer":
+        stype = _SOURCE_TYPE_SOCKET.get(_int(p.layerType()), T.ANY)
+        meta["multi"] = True
+    elif ptype == "enum":
+        meta["choices"] = list(p.options())
+        if _call(p, "usesStaticStrings", False):
+            meta["static_strings"] = True
+            stype = T.STRING
+        if p.allowMultiple():
+            meta["multiple"] = True
+    elif ptype == "field":
+        if p.allowMultiple():
+            meta["multiple"] = True
+        meta["field_type"] = _int(p.dataType())
+    elif ptype == "band":
+        if p.allowMultiple():
+            meta["multiple"] = True
+    elif ptype == "expression":
+        kind = _call(p, "expressionType")
+        if kind is not None:
+            meta["expression_type"] = _int(kind)  # 0 QGIS, 1 point cloud, 2 raster calculator
+    elif ptype == "string" and _call(p, "multiLine", False):
+        meta["multiline"] = True
+    elif ptype == "file":
+        meta["widget"] = "folder" if _int(p.behavior()) == 1 else "open_file"
+        if p.extension():
+            meta["extension"] = p.extension()
+    elif ptype in NUMBER_TYPES:
+        if ptype == "number" and _is_integer_number(p):
+            stype = T.INTEGER
+        for key in ("minimum", "maximum"):
+            v = _call(p, key)
+            if isinstance(v, (int, float)) and abs(v) < 1e12:
+                meta[key[:3]] = v
+    if p.isDynamic():
+        # Data-defined: also takes an expression evaluated per feature.
+        meta["dynamic"] = True
+        meta["accepts"] = ["field", "string"]
+        layer_param = _call(p, "dynamicLayerParameterName")
+        if layer_param:
+            meta["parent"] = layer_param
+
+    return SocketDef(
+        p.name(),
+        stype,
+        label=p.description(),
+        default=_default(p),
+        optional=_has_flag(p, "Optional"),
+        meta=meta,
+    )
 
 
 def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
     inputs: list[SocketDef] = []
     destinations: list[str] = []
+    needs_project = False
     for p in alg.parameterDefinitions():
         if p.isDestination():
             destinations.append(p.name())
             continue
-        stype = PARAM_TYPES.get(p.type())
-        optional = _has_flag(p, "Optional")
-        if stype is None or _has_flag(p, "Hidden"):
-            if optional or _has_flag(p, "Hidden"):
-                continue  # unsupported optional / hidden parameter: leave it out
-            return None  # unsupported required parameter: skip the algorithm
-        meta: dict[str, Any] = {"processing_type": p.type()}
-        if _has_flag(p, "Advanced"):
-            meta["advanced"] = True
-        if p.type() == "enum":
-            meta["choices"] = list(p.options())
-        if p.type() == "number" and _is_integer_number(p):
-            stype = T.INTEGER
-        if p.type() in ("number", "distance", "area", "volume", "duration", "scale"):
-            for key in ("minimum", "maximum"):
-                v = getattr(p, key, lambda: None)()
-                if isinstance(v, (int, float)) and abs(v) < 1e12:
-                    meta[key[:3]] = v
-        default = _json_safe(p.defaultValue())
-        inputs.append(
-            SocketDef(p.name(), stype, label=p.description(), default=default, optional=optional, meta=meta)
-        )
+        if p.type() in PROJECT_TYPES:
+            needs_project = True
+        sdef = socket_for_parameter(p)
+        if sdef is not None:
+            inputs.append(sdef)
 
     outputs = [
         SocketDef(o.name(), OUTPUT_TYPES.get(o.type(), T.ANY), label=o.description())
         for o in alg.outputDefinitions()
+        if o.type() != "outputBranch"
     ]
     alg_id = alg.id()
+    main_thread = needs_project or _alg_flag(alg, "NoThreading")
+    by_name = {s.name: s for s in inputs}
 
     def compute(ctx: NodeContext, values: dict[str, Any]) -> dict[str, Any]:
         import processing  # imported late: only available once Processing is loaded
 
-        params = {k: v for k, v in values.items() if v is not None}
+        params = {
+            k: prepare_value(by_name[k], v) for k, v in values.items() if v is not None and k in by_name
+        }
         for d in destinations:
             params[d] = "TEMPORARY_OUTPUT"
-        context = make_context(ctx)
         feedback = ctx.feedback or QgsProcessingFeedback()
-        result = processing.run(alg_id, params, context=context, feedback=feedback, is_child_algorithm=True)
-        return {o.name: _take_output(result.get(o.name), o.type, context) for o in outputs}
+
+        def run() -> dict[str, Any]:
+            context = runtime.make_context(ctx, with_project=main_thread)
+            result = processing.run(
+                alg_id, params, context=context, feedback=feedback, is_child_algorithm=True
+            )
+            return {o.name: _take_output(result.get(o.name), o.type, context) for o in outputs}
+
+        if not main_thread or mainthread.on_main_thread():
+            return run()
+
+        # Hand the input layers to the main thread for the call, and take back
+        # inputs and results afterwards.
+        layers = list(params.values())
+        runtime.let_go(layers)
+
+        def run_on_main() -> dict[str, Any]:
+            runtime.adopt(layers)
+            try:
+                return runtime.let_go(run())
+            finally:
+                runtime.let_go(layers)
+
+        try:
+            out = mainthread.call(run_on_main, feedback)
+        finally:
+            runtime.adopt(layers)
+        return {k: runtime.adopt(v) for k, v in out.items()}
 
     provider = alg.provider().name() if alg.provider() else "Other"
     return NodeType(
@@ -166,13 +352,33 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
         outputs=outputs,
         compute=compute,
         description=alg.shortDescription() or "",
-        default_policy=RunPolicy.AUTO,
+        default_policy=RunPolicy.MANUAL if _alg_flag(alg, "NoThreading") else RunPolicy.AUTO,
+        version=2,
     )
+
+
+def prepare_value(sdef: SocketDef, value: Any) -> Any:
+    """A node value (link or stored) -> what Processing expects for this parameter."""
+    value = qvalues.decode(value)
+    if sdef.meta.get("dynamic") and isinstance(value, str) and sdef.type != T.STRING:
+        from qgis.core import QgsProperty
+
+        return QgsProperty.fromExpression(value)  # an expression linked into a data-defined value
+    if isinstance(value, QgsMapLayer):
+        if sdef.type == T.EXTENT:
+            from qgis.core import QgsReferencedRectangle
+
+            return QgsReferencedRectangle(value.extent(), value.crs())
+        if sdef.type == T.CRS:
+            return QgsCoordinateReferenceSystem(value.crs())
+    return value
 
 
 def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -> Any:
     """Keep temporary result layers alive after the processing context ends.
     They stay in the worker thread; runtime.release() frees them after the run."""
+    if isinstance(value, (list, tuple)):  # multiple layers output
+        return [_take_output(v, stype, context) for v in value]
     if stype not in LAYER_TYPES or not isinstance(value, str):
         return value
     layer = QgsProcessingUtils.mapLayerFromString(value, context)
@@ -186,12 +392,21 @@ def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -
 
 def register(registry: NodeRegistry) -> tuple[int, int]:
     """Register all algorithms. Returns (registered, skipped)."""
+    mainthread.init()
     added = skipped = 0
     for alg in QgsApplication.processingRegistry().algorithms():
-        if alg.id() in SKIP_ALGORITHMS:
+        # Offer what QGIS offers: algorithms shown in the toolbox or the modeler,
+        # including deprecated ones QGIS still shows (e.g. the raster calculator in 3.44).
+        in_toolbox = not _alg_flag(alg, "HideFromToolbox")
+        in_modeler = not _alg_flag(alg, "HideFromModeler")
+        hidden = not (in_toolbox or in_modeler) or (_alg_flag(alg, "Deprecated") and not in_toolbox)
+        if alg.id() in SKIP_ALGORITHMS or hidden:
             skipped += 1
             continue
-        nt = node_type_for_algorithm(alg)
+        try:
+            nt = node_type_for_algorithm(alg)
+        except Exception:  # a broken third-party algorithm must not stop the others
+            nt = None
         if nt is None or nt.id in registry:
             skipped += 1
             continue

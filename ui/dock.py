@@ -120,6 +120,7 @@ class QNodesDock(QDockWidget):
 
         split = QSplitter(Qt.Orientation.Vertical)
         self.scene = GraphScene(self.registry, parent=self)
+        self.scene.qgis_iface = self.iface
         self.view = GraphView(self.scene)
         self.scene.graphEdited.connect(self._edited)
         self.scene.runNodeRequested.connect(lambda nid: self.run(RunMode.PREVIEW, [nid]))
@@ -218,10 +219,13 @@ class QNodesDock(QDockWidget):
             self.task.waitForFinished(5000)
             self.task = None
         runtime.dispose(self.engine)
+        self.scene.schemas.clear()  # preview layers must go before QGIS shuts down
 
     def _finished(self, task: GraphTask) -> None:
         runtime.reclaim(task.resources.get(runtime.LAYER_KEY, {}).values())
         task.resources.clear()
+        # Before another run can start: note the fields/bands of every result for the pickers.
+        self.scene.capture_outputs(task.results)
         if task is self.task:
             self.task = None
             self.cancel_btn.setEnabled(False)

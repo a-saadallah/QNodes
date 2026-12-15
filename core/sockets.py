@@ -37,6 +37,12 @@ IMPLICIT_CONVERSIONS: set[tuple[SocketType, SocketType]] = {
     (SocketType.STRING, SocketType.FIELD),
     (SocketType.STRING, SocketType.FILE),
     (SocketType.FILE, SocketType.STRING),
+    # Processing accepts a layer wherever it wants an extent or a CRS: use the layer's.
+    *(
+        (layer, target)
+        for layer in (SocketType.VECTOR, SocketType.RASTER, SocketType.POINTCLOUD, SocketType.MESH)
+        for target in (SocketType.EXTENT, SocketType.CRS)
+    ),
 }
 
 
@@ -44,6 +50,16 @@ def can_connect(src: SocketType, dst: SocketType) -> bool:
     if src == dst or SocketType.ANY in (src, dst):
         return True
     return (src, dst) in IMPLICIT_CONVERSIONS
+
+
+def can_link(src: SocketDef, dst: SocketDef) -> bool:
+    """Socket-level check: types, plus extra types an input accepts (meta "accepts"),
+    e.g. a data-defined number that also takes an expression."""
+    if dst.meta.get("no_socket"):
+        return False
+    if can_connect(src.type, dst.type):
+        return True
+    return any(can_connect(src.type, SocketType(a)) for a in dst.meta.get("accepts", ()))
 
 
 @dataclass(frozen=True)
@@ -56,8 +72,13 @@ class SocketDef:
     default: Any = None
     optional: bool = False
     # Free-form hints for the UI / runtime (min, max, choices, formats, ...).
+    # "multi": True makes an input take any number of links (a list, in link order).
     meta: dict[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
     @property
     def display_name(self) -> str:
         return self.label or self.name.replace("_", " ").title()
+
+    @property
+    def multi(self) -> bool:
+        return bool(self.meta.get("multi"))

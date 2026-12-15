@@ -74,8 +74,11 @@ def _run(alg_id: str, params: dict, ctx: NodeContext) -> dict:
 
 
 def _tag(layer, settings: SamplingSettings, base: str):
-    label = settings.label()
-    layer.setName(f"{base} [{label}]" if label else base)
+    """Keep the source layer's name: expressions refer to layers by name (raster
+    calculator: "dem@1"), so it must not change between preview and full runs.
+    The preview label is stored on the layer and shown by the viewer."""
+    layer.setName(base)
+    layer.setCustomProperty("qnodes/sampling", settings.label())
     return layer
 
 

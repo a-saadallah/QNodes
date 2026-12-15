@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 T = SocketType
 DATA_TYPES = {T.VECTOR, T.RASTER, T.POINTCLOUD, T.MESH, T.ANY}
 TEXT_TYPES = {T.STRING, T.FIELD, T.CRS, T.EXTENT, T.FILE}
+MENU_WIDGETS = {"layer", "field", "band", "extent", "point"}
 Z_LINK, Z_NODE, Z_NODE_SELECTED, Z_DRAG = -10, 0, 1, 50
 
 
@@ -61,6 +62,10 @@ class SocketItem(QGraphicsItem):
         p.addEllipse(self.boundingRect())
         return p
 
+    @property
+    def is_multi(self) -> bool:
+        return self.sdef.multi and not self.is_output
+
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         color = QColor(theme.socket_color(self.sdef.type))
@@ -69,7 +74,10 @@ class SocketItem(QGraphicsItem):
         r = theme.SOCKET_RADIUS + (1.5 if self.hovered else 0)
         painter.setPen(QPen(theme.SOCKET_BORDER, 1.2))
         painter.setBrush(QBrush(color))
-        if self.sdef.type == T.FIELD:
+        if self.is_multi:
+            # Multi-input: a tall pill that takes any number of links.
+            painter.drawRoundedRect(QRectF(-r * 0.8, -r * 1.6, r * 1.6, r * 3.2), r * 0.8, r * 0.8)
+        elif self.sdef.type == T.FIELD:
             painter.drawPolygon(QPolygonF([QPointF(0, -r), QPointF(r, 0), QPointF(0, r), QPointF(-r, 0)]))
         else:
             painter.drawEllipse(QPointF(0, 0), r, r)
@@ -79,7 +87,13 @@ class SocketItem(QGraphicsItem):
 
     def hoverEnterEvent(self, event) -> None:  # noqa: N802
         self.hovered = True
-        self.setToolTip(f"{self.sdef.display_name} ({self.sdef.type.value})")
+        tip = f"{self.sdef.display_name} ({self.sdef.type.value})"
+        if self.is_multi:
+            tip += "<br>Takes several links"
+        accepts = self.sdef.meta.get("accepts")
+        if accepts and not self.is_output:
+            tip += f"<br>Also accepts: {', '.join(accepts)}"
+        self.setToolTip(tip)
         self.update()
 
     def hoverLeaveEvent(self, event) -> None:  # noqa: N802
@@ -372,7 +386,7 @@ class NodeItem(QGraphicsItem):
             row.kind == "input"
             and row.sdef is not None
             and row.sdef.name not in self.linked_inputs
-            and (row.sdef.type not in DATA_TYPES or row.sdef.meta.get("widget") == "layer")
+            and (row.sdef.type not in DATA_TYPES or bool(row.sdef.meta.get("widget")))
             and not self.node.muted
         )
 
@@ -557,8 +571,12 @@ class NodeItem(QGraphicsItem):
             )
             return
 
-        is_number = sdef.type in (T.NUMBER, T.INTEGER) and not sdef.meta.get("choices")
-        is_menu = bool(sdef.meta.get("choices")) or sdef.meta.get("widget") == "layer"
+        is_number = (
+            sdef.type in (T.NUMBER, T.INTEGER)
+            and not sdef.meta.get("choices")
+            and not sdef.meta.get("widget")
+        )
+        is_menu = bool(sdef.meta.get("choices")) or sdef.meta.get("widget") in MENU_WIDGETS
         bg = theme.FIELD_BG if is_number else theme.FIELD_BG_DARK
         if hovered:
             bg = theme.FIELD_BG_HOVER if is_number else QColor("#2c2c2c")
@@ -581,7 +599,7 @@ class NodeItem(QGraphicsItem):
                     [QPointF(c.x() - 3, c.y() - 1.5), c + QPointF(0, 1.5), QPointF(c.x() + 3, c.y() - 1.5)]
                 )
             )
-        if sdef.meta.get("widget") in ("save_file", "open_file") or sdef.type == T.FILE:
+        if sdef.meta.get("widget") in ("save_file", "open_file", "folder") or sdef.type == T.FILE:
             inner = inner.adjusted(0, 0, -14, 0)
             painter.setPen(theme.NODE_TEXT_DIM)
             painter.drawText(
@@ -670,8 +688,16 @@ class NodeItem(QGraphicsItem):
                 tip = f"<b>{self.node_type.label}</b><br>{self.node_type.description or self.node_type.id}"
         elif row is not None and row.sdef is not None:
             tip = f"{row.sdef.display_name} ({row.sdef.type.value})"
-            if self.has_field(row) and row.sdef.type in (T.NUMBER, T.INTEGER):
+            if (
+                self.has_field(row)
+                and row.sdef.type in (T.NUMBER, T.INTEGER)
+                and not row.sdef.meta.get("widget")
+            ):
                 tip += "<br>Drag to change (Shift: fine) · click to type"
+            if row.sdef.meta.get("dynamic"):
+                tip += "<br>Alt+click: data-defined (expression per feature)"
+            if row.sdef.meta.get("widget") == "processing":
+                tip += "<br>Click to edit in the parameter panel"
         self.setToolTip(tip)
 
     def hoverLeaveEvent(self, event) -> None:  # noqa: N802
@@ -715,13 +741,16 @@ class NodeItem(QGraphicsItem):
         assert sdef is not None
         scene = self.gscene()
         value = self.node.values.get(sdef.name, sdef.default)
-        if sdef.type == T.BOOL:
+        alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if sdef.type == T.BOOL and not alt:
             scene.set_value(self.node.id, sdef.name, not value)
+        elif sdef.meta.get("widget") != "layer" and scene.edit_field(self, sdef, event.screenPos(), alt):
+            pass
         elif sdef.meta.get("widget") == "layer":
             scene.pick_layer(self, sdef, event.screenPos())
         elif sdef.meta.get("choices"):
             scene.pick_choice(self, sdef, event.screenPos())
-        elif sdef.type == T.FILE or sdef.meta.get("widget") in ("save_file", "open_file"):
+        elif sdef.type == T.FILE or sdef.meta.get("widget") in ("save_file", "open_file", "folder"):
             f = self.field_rect(row)
             if event.pos().x() > f.right() - 22:
                 scene.browse_file(self, sdef)
@@ -770,6 +799,11 @@ class NodeItem(QGraphicsItem):
             self.open_title_editor()
             event.accept()
             return
+        row = self.row_at(event.pos())
+        if row is None or not self.has_field(row):
+            self.gscene().open_parameters(self)
+            event.accept()
+            return
         super().mouseDoubleClickEvent(event)
 
     # ---- inline editing ------------------------------------------------------------
@@ -778,7 +812,12 @@ class NodeItem(QGraphicsItem):
         sdef = row.sdef
         assert sdef is not None
         value = self.node.values.get(sdef.name, sdef.default)
-        text = "" if value is None else (format_value(sdef, value) if sdef.type == T.NUMBER else str(value))
+        if isinstance(value, list):
+            text = ", ".join(str(v) for v in value)
+        else:
+            text = (
+                "" if value is None else (format_value(sdef, value) if sdef.type == T.NUMBER else str(value))
+            )
         if sdef.type == T.NUMBER and value is not None:
             text = repr(float(value)).rstrip("0").rstrip(".") if "e" not in repr(float(value)) else str(value)
 
@@ -791,6 +830,11 @@ class NodeItem(QGraphicsItem):
             self._close_editor()
 
         self._show_editor(self.field_rect(row), text, done)
+
+    def open_editor_for(self, name: str) -> None:
+        row = next((r for r in self.visible_rows() if r.sdef is not None and r.sdef.name == name), None)
+        if row is not None:
+            self.open_editor(row)
 
     def open_title_editor(self) -> None:
         def done(result: str | None) -> None:

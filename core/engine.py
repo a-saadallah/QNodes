@@ -140,29 +140,41 @@ class Engine:
                 continue
 
             # Gather inputs and the hash parts.
-            incoming = {l.to_socket: l for l in graph.incoming(node_id)}
+            incoming: dict[str, list] = {}
+            for l in graph.incoming(node_id):
+                incoming.setdefault(l.to_socket, []).append(l)
             inputs: dict[str, Any] = {}
             hash_inputs: dict[str, Any] = {}
             blocked_by_upstream = False
             for sdef in node_type.inputs:
-                link = incoming.get(sdef.name)
-                if link is not None:
-                    up = results.get(link.from_node)
-                    if up is None or not up.has_outputs:
-                        blocked_by_upstream = True
+                links = incoming.get(sdef.name)
+                if links:
+                    values, parts = [], []
+                    for link in links:
+                        up = results.get(link.from_node)
+                        if up is None or not up.has_outputs:
+                            blocked_by_upstream = True
+                            break
+                        value = up.outputs.get(link.from_socket)
+                        values.append(input_hook(value) if input_hook is not None else value)
+                        parts.append([hashes[link.from_node], link.from_socket])
+                    if blocked_by_upstream:
                         break
-                    value = up.outputs.get(link.from_socket)
-                    inputs[sdef.name] = input_hook(value) if input_hook is not None else value
-                    hash_inputs[sdef.name] = ["link", hashes[link.from_node], link.from_socket]
+                    inputs[sdef.name] = values if sdef.multi else values[0]
+                    hash_inputs[sdef.name] = ["link", parts]
                 else:
                     value = node.values.get(sdef.name, sdef.default)
+                    if sdef.multi and value is not None and not isinstance(value, list):
+                        value = [value]
                     inputs[sdef.name] = value
                     hash_inputs[sdef.name] = ["value", value]
             if blocked_by_upstream:
                 results[node_id] = NodeResult(Status.SKIPPED)
                 continue
 
-            missing = [s.name for s in node_type.inputs if not s.optional and inputs.get(s.name) is None]
+            missing = [
+                s.name for s in node_type.inputs if not s.optional and inputs.get(s.name) in (None, [])
+            ]
             if missing:
                 results[node_id] = NodeResult(Status.ERROR, error=f"missing input(s): {', '.join(missing)}")
                 continue
