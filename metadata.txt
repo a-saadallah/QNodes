@@ -1,0 +1,30 @@
+# This file contains metadata for your plugin.
+# It must be included when you package your plugin.
+
+[general]
+# Mandatory items:
+name=QNodes
+qgisMinimumVersion=3.28
+qgisMaximumVersion=4.99
+supportsQt6=True
+description=Node-based, non-destructive processing: build live, reusable workflows from nodes.
+version=0.1.0
+author=Ahmed Saadallah
+email=
+
+about=QNodes brings a node editor to QGIS, inspired by node-based tools in 3D software. Every QGIS Processing algorithm becomes a node, results update live on a small preview sample of your data, and nothing is written to disk until you export. External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) can be added as nodes with a small YAML file.
+
+tracker=https://github.com/a-saadallah/QNodes/issues
+repository=https://github.com/a-saadallah/QNodes
+# End of mandatory metadata
+
+# Recommended items:
+hasProcessingProvider=no
+# changelog=
+tags=processing,model,nodes,workflow,non-destructive,point cloud,remote sensing
+homepage=https://github.com/a-saadallah/QNodes
+category=Analysis
+icon=icon.png
+experimental=True
+deprecated=False
+server=False

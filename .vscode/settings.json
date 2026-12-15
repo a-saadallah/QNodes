@@ -2,7 +2,7 @@
   "python.testing.pytestEnabled": true,
   "python.testing.pytestArgs": ["tests"],
   "python.analysis.extraPaths": [
-    "plugins",
+    "..",
     "C:/Program Files/QGIS 3.40.0/apps/qgis-ltr/python",
     "C:/Program Files/QGIS 3.40.0/apps/qgis-ltr/python/plugins",
     "/usr/share/qgis/python",

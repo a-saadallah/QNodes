@@ -1,6 +1,6 @@
 """Developer helper.
 
-    python scripts/deploy.py            link plugins/qnodes/ into your QGIS profile (edit code, reload plugin)
+    python scripts/deploy.py            link this folder into your QGIS profile (edit code, reload plugin)
     python scripts/deploy.py --zip      build dist/qnodes-<version>.zip for "Install from ZIP"
 
 Options: --profile NAME (default: default), --qgis QGIS3|QGIS4 (default: every one found).
@@ -18,7 +18,29 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "qnodes"
+PLUGIN = ROOT  # the repository root is the plugin folder
+
+# Development files that are not part of the installed plugin.
+NOT_IN_ZIP = {
+    ".git",
+    ".github",
+    ".vscode",
+    ".gitignore",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+    "venv",
+    "dist",
+    "docs",
+    "help",
+    "scripts",
+    "tests",
+    "tests_qgis",
+    "pyproject.toml",
+    "requirements-dev.txt",
+    "pb_tool.cfg",
+    "pylintrc",
+}
 
 
 def qgis_base() -> Path:
@@ -59,9 +81,11 @@ def build_zip() -> Path:
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(PLUGIN.rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
-                z.write(f, Path("qnodes") / f.relative_to(PLUGIN))
-        z.write(ROOT / "LICENSE", "qnodes/LICENSE")
+            rel = f.relative_to(PLUGIN)
+            if rel.parts[0] in NOT_IN_ZIP or "__pycache__" in rel.parts or f.suffix == ".pyc":
+                continue
+            if f.is_file():
+                z.write(f, Path("qnodes") / rel)
     print(f"built {out}")
     return out
 

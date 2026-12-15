@@ -21,13 +21,13 @@ Nothing is written to disk until you export.
 
 ## Install
 
-The plugin is the `plugins/qnodes/` folder. QGIS treats every folder in a plugin path as
-a plugin, so installing the repository itself (a clone, or GitHub's "Download ZIP") gives
-*"Missing metadata file"*. Use one of these:
+The repository itself is the plugin folder (it started from a QGIS Plugin Builder
+template). Clone it into a folder named **`qnodes`**, then use one of these:
 
 **From your clone (best for development):** set the environment variable
-`QGIS_PLUGINPATH` to the repository's **`plugins`** folder (not the repository root), e.g.
-`C:\dev\QNodes\plugins`, and restart QGIS. Code changes then only need a plugin reload.
+`QGIS_PLUGINPATH` to the folder that *contains* the clone, e.g. `D:\QGSNodes` for a
+clone at `D:\QGSNodes\qnodes`, and restart QGIS. Code changes then only need a plugin
+reload. QGIS treats every folder in that path as a plugin, so keep other folders out of it.
 
 **From a zip:**
 
@@ -37,7 +37,7 @@ a plugin, so installing the repository itself (a clone, or GitHub's "Download ZI
 2. In QGIS: *Plugins › Manage and Install Plugins › Install from ZIP*.
 3. Open *Plugins › QNodes › QNodes Editor*.
 
-Alternatively, `python scripts/deploy.py` links `plugins/qnodes` into your QGIS profile.
+Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile.
 
 ## Using the editor
 
@@ -80,7 +80,7 @@ python -m pytest
 ```
 
 The core tests need no QGIS. To try the plugin in QGIS, set `QGIS_PLUGINPATH` to the
-`plugins` folder (see Install), or link the plugin into your QGIS profile (on Windows a
+folder containing the clone (see Install), or link the plugin into your QGIS profile (on Windows a
 junction is used, so no admin rights are needed):
 
 ```bash
@@ -103,16 +103,23 @@ Windows, Linux and macOS. Adjust the Windows path to your QGIS version.
 ## Project layout
 
 ```
-plugins/qnodes/    the plugin (this folder is what gets installed)
-  core/            engine, graph, sampling, manifests (pure Python, no QGIS)
-  qgis_nodes/      Processing nodes, layer inputs, viewer, export
-  ui/              dock, editor, background task
-  nodepacks/       bundled external tool manifests
+__init__.py        classFactory() for QGIS
+qnodes.py          plugin class: menu, toolbar button, dock
+metadata.txt       plugin metadata
+compat.py          Qt5/Qt6 and QGIS 3/4 shims
+core/              engine, graph, sampling, manifests (pure Python, no QGIS)
+qgis_nodes/        Processing nodes, layer inputs, viewer, export
+ui/                dock, editor, background task
+nodepacks/         bundled external tool manifests
+i18n/, help/       translations and help sources (from the Plugin Builder template)
 tests/             core tests (pytest, no QGIS needed)
-tests_qgis/        smoke test run inside QGIS Docker images in CI
+tests_qgis/        smoke and editor tests run inside QGIS Docker images in CI
 docs/              design and node pack docs
-scripts/deploy.py  link into QGIS profile / build zip
+scripts/           deploy.py (link into QGIS profile / build zip), translation helpers
 ```
+
+The zip built by `scripts/deploy.py --zip` contains only the plugin files, not tests,
+docs or tooling.
 
 ## License
 

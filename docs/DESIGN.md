@@ -19,7 +19,8 @@ full data.
 ## Architecture
 
 ```
-plugins/qnodes/
+qnodes/            (repository root = plugin folder)
+  qnodes.py        plugin class (menu, toolbar, dock)
   core/            pure Python, no QGIS imports, unit-tested with pytest
     sockets.py     socket types + implicit conversions
     registry.py    NodeType, NodeRegistry, NodeContext, RunPolicy
@@ -122,7 +123,7 @@ Both are versioned from day one because other people will write graphs and packs
 - Import Qt only via `qgis.PyQt`.
 - Always use fully scoped enums: `Qt.AlignmentFlag.AlignLeft`, `QgsTask.Flag.CanCancel`.
 - `exec()`, never `exec_()`. Mouse events: `event.position()` with fallback to `event.pos()`.
-- QGIS enums that moved to `Qgis.*` in 3.36 go through `plugins/qnodes/compat.py`.
+- QGIS enums that moved to `Qgis.*` in 3.36 go through `compat.py`.
 - CI runs the QGIS tests in the official Docker images: 3.28 (oldest supported), 3.40 and
   `latest` (QGIS 4 / Qt6).
 - Point cloud *sampling* uses the PDAL Processing algorithms, which need QGIS 3.32+.

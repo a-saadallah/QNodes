@@ -1,10 +1,18 @@
+import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
 
+# The repository root is the plugin folder. Import it as package "qnodes" whatever the
+# checkout folder is called (CI clones into "QNodes", case-sensitive on Linux).
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "plugins"))
+if "qnodes" not in sys.modules:
+    _spec = importlib.util.spec_from_file_location(
+        "qnodes", ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
+    )
+    sys.modules["qnodes"] = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(sys.modules["qnodes"])
 
 from qnodes.core import NodeRegistry, NodeType, RunPolicy, SocketDef, SocketType  # noqa: E402
 

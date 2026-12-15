@@ -6,17 +6,25 @@ must come from the cache) and shuts down cleanly.
 Set QNODES_SCREENSHOT=path.png to save a screenshot.
 """
 
+import importlib.util
 import os
 import sys
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins"))
+# The repository root is the plugin; import it as package "qnodes".
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location(
+    "qnodes", os.path.join(_ROOT, "__init__.py"), submodule_search_locations=[_ROOT]
+)
+sys.modules["qnodes"] = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sys.modules["qnodes"])
 sys.path.append("/usr/share/qgis/python/plugins")
 from qgis.core import QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
 
 app = QgsApplication([], True)
 app.initQgis()
+sys.path.append(os.path.join(QgsApplication.pkgDataPath(), "python", "plugins"))
 from processing.core.Processing import Processing
 
 Processing.initialize()

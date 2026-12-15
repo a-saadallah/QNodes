@@ -1,24 +1,45 @@
-"""QGIS plugin entry: menu action and dock."""
+"""QNodes plugin class: menu entry, toolbar button and the editor dock.
+
+Based on the Plugin Builder template (http://g-sherman.github.io/Qgis-Plugin-Builder/).
+"""
 
 from __future__ import annotations
 
-from qgis.core import QgsApplication, QgsProject
-from qgis.PyQt.QtCore import Qt
+import os
+
+from qgis.core import QgsApplication, QgsProject, QgsSettings
+from qgis.PyQt.QtCore import QCoreApplication, QLocale, Qt, QTranslator
 from qgis.PyQt.QtWidgets import QAction
 
 MENU = "&QNodes"
 
 
-class QNodesPlugin:
+class QNodes:
+    """QGIS plugin implementation."""
+
     def __init__(self, iface) -> None:
         self.iface = iface
+        self.plugin_dir = os.path.dirname(__file__)
         self.action: QAction | None = None
         self.dock = None
         self.registry = None
+        self.translator = None
+
+        locale = (QgsSettings().value("locale/userLocale", QLocale().name()) or "")[0:2]
+        locale_path = os.path.join(self.plugin_dir, "i18n", f"{locale}.qm")
+        if os.path.exists(locale_path):
+            self.translator = QTranslator()
+            self.translator.load(locale_path)
+            QCoreApplication.installTranslator(self.translator)
+
+    def tr(self, message: str) -> str:
+        return QCoreApplication.translate("QNodes", message)
 
     def initGui(self) -> None:  # noqa: N802 (QGIS API)
         self.action = QAction(
-            QgsApplication.getThemeIcon("/processingModel.svg"), "QNodes Editor", self.iface.mainWindow()
+            QgsApplication.getThemeIcon("/processingModel.svg"),
+            self.tr("QNodes Editor"),
+            self.iface.mainWindow(),
         )
         self.action.setCheckable(True)
         self.action.triggered.connect(self.toggle_dock)
@@ -38,6 +59,9 @@ class QNodesPlugin:
             self.iface.removePluginMenu(MENU, self.action)
             self.iface.removeToolBarIcon(self.action)
             self.action = None
+        if self.translator is not None:
+            QCoreApplication.removeTranslator(self.translator)
+            self.translator = None
 
     def _ensure_dock(self) -> None:
         if self.dock is not None:
