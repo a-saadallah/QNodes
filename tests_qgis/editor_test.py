@@ -176,16 +176,36 @@ view.frame()
 pump()
 if os.environ.get("QNODES_SCREENSHOT"):
     dock.grab().save(os.environ["QNODES_SCREENSHOT"])
-# second preview run: everything should come from the cache except the viewer
-dock.run(RunMode.PREVIEW)
-t0 = time.time()
-while dock.task is not None and time.time() - t0 < 60:
-    pump()
-    time.sleep(0.05)
-pump(20)
+
+
+def run_and_wait(mode=RunMode.PREVIEW):
+    dock.run(mode)
+    t0 = time.time()
+    while dock.task is not None and time.time() - t0 < 60:
+        pump()
+        time.sleep(0.05)
+    pump(20)
+
+
+# second preview run: nothing changed, so nothing runs; the viewer's layer stays on the map
+shown = dict(dock.viewer_layers)
+run_and_wait()
 second = {scene.node_items[n].title: scene.node_items[n].status for n in scene.node_items}
-print("second run:", second)
-assert second.pop("Viewer") == "ok" and set(second.values()) == {"cached"}, second
+print("second run:", second, "|", dock.status.text())
+assert set(second.values()) == {"cached"}, second
+assert dock.viewer_layers == shown and QgsProject.instance().mapLayer(next(iter(shown.values())))
+
+# a node that feeds no output never runs, and adding it re-runs nothing
+spare = scene.add_node("native:centroids", QPointF(0, 600))
+run_and_wait()
+third = {nid: scene.node_items[nid].status for nid in scene.node_items}
+print("third run:", dock.status.text())
+assert third.pop(spare.node.id) is None and set(third.values()) == {"cached"}, third
+
+# a new graph starts with a Viewer and an Export; with nothing connected nothing runs
+fresh = dock.default_graph()
+assert sorted(n.type_id for n in fresh.nodes.values()) == ["qnodes.export", "qnodes.viewer"]
+assert fresh.output_nodes() == []
 dock.shutdown()
 QgsProject.instance().clear()
 

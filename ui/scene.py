@@ -112,6 +112,7 @@ class GraphScene(QGraphicsScene):
 
     def set_graph(self, graph: Graph) -> None:
         self.graph = graph
+        self.schemas.clear()  # they describe the previous graph's results
         self.undo_stack.clear()
         self._rebuild()
 
@@ -784,17 +785,20 @@ class GraphScene(QGraphicsScene):
     def show_message(self, text: str) -> None:
         self.message.emit(text)
 
-    def mark_running(self, node_ids: list[str] | None = None) -> None:
+    def mark_running(self, node_ids: list[str]) -> None:
+        """Show `node_ids` as running (the dock passes only nodes that will really run)."""
+        wanted = set(node_ids)
         for nid, item in self.node_items.items():
-            if node_ids is None or nid in node_ids:
-                if item.status not in ("cached",):
-                    item.set_status("running")
+            if nid in wanted:
+                item.set_status("running")
 
-    def apply_results(self, results: dict[str, NodeResult]) -> None:
+    def apply_results(self, results: dict[str, NodeResult], clear_others: bool = False) -> None:
+        """Show run results. `clear_others`: the run covered the whole graph, so
+        nodes it left out (not connected to an output) lose their old status."""
         for nid, item in self.node_items.items():
             r = results.get(nid)
             if r is None:
-                if item.status == "running":
+                if clear_others or item.status == "running":
                     item.set_status(None)
                 continue
             item.set_status(

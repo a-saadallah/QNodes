@@ -204,6 +204,24 @@ class Graph:
             visit(n)
         return order
 
+    def output_nodes(self) -> list[str]:
+        """Connected output nodes (viewers, exports, ...): what a run is made for.
+
+        An output with nothing plugged in is left out, so default or spare
+        outputs never produce errors."""
+        out = []
+        for nid, node in self.nodes.items():
+            if node.type_id in self.registry and self.registry.get(node.type_id).is_sink:
+                if any(True for _ in self.incoming(nid)):
+                    out.append(nid)
+        return sorted(out)
+
+    def signature(self, node_id: str) -> Any:
+        """Everything about a node that can change its result (not position or UI state)."""
+        node = self._node(node_id)
+        incoming = sorted((l.to_socket, l.from_node, l.from_socket) for l in self.incoming(node_id))
+        return (node.type_id, node.values, node.muted, node.policy, incoming)
+
     def effective_policy(self, node_id: str) -> RunPolicy:
         node = self._node(node_id)
         return node.policy or self.registry.get(node.type_id).default_policy
@@ -243,3 +261,13 @@ class Graph:
 
     def missing_types(self) -> set[str]:
         return {n.type_id for n in self.nodes.values() if n.type_id not in self.registry}
+
+
+def changed_nodes(old: Graph, new: Graph) -> set[str]:
+    """Nodes of `old` whose result an edit from `old` to `new` can change:
+    nodes that were edited or removed, and everything downstream of them."""
+    edited = {nid for nid in old.nodes if nid not in new.nodes or old.signature(nid) != new.signature(nid)}
+    dirty = set(edited)
+    for nid in edited:
+        dirty |= old.downstream(nid)
+    return dirty

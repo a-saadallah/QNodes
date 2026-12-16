@@ -678,12 +678,16 @@ class NodeItem(QGraphicsItem):
         tip = ""
         if pos.y() < theme.HEADER_HEIGHT:
             if self.badge_rect().contains(pos) and self.status:
-                tip = {
-                    "blocked": "Manual node: click to run it (preview)",
-                    "cached": "Up to date (cached)",
-                    "ok": "Up to date",
-                    "skipped": "Waiting for an input",
-                }.get(self.status, self.error or self.status)
+                tip = (
+                    self.error
+                    if self.status == "blocked" and self.error
+                    else {
+                        "blocked": "Manual node: click to run it (preview)",
+                        "cached": "Up to date (cached)",
+                        "ok": "Up to date",
+                        "skipped": "Waiting for an input",
+                    }.get(self.status, self.error or self.status)
+                )
             elif self.node_type is not None:
                 tip = f"<b>{self.node_type.label}</b><br>{self.node_type.description or self.node_type.id}"
         elif row is not None and row.sdef is not None:

@@ -9,7 +9,10 @@ Nothing is written to disk until you export.
 - Every QGIS Processing algorithm is available as a node (native, GDAL, GRASS, PDAL, SAGA, ...)
 - **Live / Run preview / Run full**, with a preview sample: a shared region, a random %, the
   first N features, or lower resolution
-- Only changed parts of the graph re-run (cached results)
+- Runs are made for the outputs: only nodes connected to a Viewer or Export node run.
+  After an edit only the edited node and what follows it re-run; everything else, including
+  viewers already on the map, comes from the cache. A new graph starts with a Viewer and an
+  Export node; Export writes files only with Run full
 - External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) become nodes
   with a small YAML file. See [docs/node-packs.md](docs/node-packs.md)
 - QGIS 3.28+ and QGIS 4 · Windows, Linux, macOS

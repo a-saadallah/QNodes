@@ -59,12 +59,14 @@ def copy_layer(layer: QgsMapLayer) -> QgsMapLayer | None:
     return copy if copy.isValid() else None
 
 
-def prepare_resources(graph) -> dict[str, Any]:
-    """Call in the main thread right before starting a run."""
+def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
+    """Call in the main thread right before starting a run.
+    Only layers read by `node_ids` (default: every node) are copied."""
     project = QgsProject.instance()
     layers: dict[str, QgsMapLayer] = {}
-    for node in graph.nodes.values():
-        if node.type_id not in INPUT_TYPES:
+    wanted = set(graph.nodes) if node_ids is None else set(node_ids)
+    for nid, node in graph.nodes.items():
+        if nid not in wanted or node.type_id not in INPUT_TYPES:
             continue
         ref = node.values.get("layer")
         if isinstance(ref, str) and ref not in layers:
@@ -168,6 +170,7 @@ def dispose(engine) -> None:
     for outputs, _ in engine.cache.entries():
         reclaim(_layers_in(outputs))
     engine.cache.clear()
+    engine.failures.clear()
 
 
 def hand_to_main_thread(layer: QgsMapLayer) -> None:

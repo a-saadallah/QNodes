@@ -41,6 +41,7 @@ class GraphTask(QgsTask):
         sampling: SamplingSettings,
         targets: list[str] | None = None,
         resources: dict | None = None,
+        unchanged: dict[str, str] | None = None,
     ) -> None:
         label = {RunMode.AUTO: "live preview", RunMode.PREVIEW: "preview", RunMode.FULL: "full run"}[mode]
         super().__init__(f"QNodes: {label}", QgsTask.Flag.CanCancel)
@@ -50,6 +51,8 @@ class GraphTask(QgsTask):
         self.mode = mode
         self.sampling = sampling
         self.targets = targets
+        self.unchanged = unchanged or {}
+        self.scope_all = False  # True: the run covers every output of the graph
         self.resources = resources or {}  # prepared in the main thread (runtime.prepare_resources)
         self.results = {}
         self.seconds = 0.0
@@ -67,6 +70,7 @@ class GraphTask(QgsTask):
                 self.feedback,
                 resources=self.resources,
                 input_hook=runtime.adopt,
+                unchanged=self.unchanged,
             )
         finally:
             runtime.release(self.engine, self.results, self.resources)

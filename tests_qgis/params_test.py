@@ -274,6 +274,8 @@ if "qgis:executesql" in registry:
         values={"INPUT_QUERY": "select * from input1 where height > 5"},
     )
     g.connect(a.id, "layer", sql.id, "INPUT_DATASOURCES")
+    viewer = g.add_node("qnodes.viewer")  # runs are made for outputs
+    g.connect(sql.id, "OUTPUT", viewer.id, "layer")
     check(g.effective_policy(sql.id).value == "manual", "NoThreading algorithms are manual")
     dock.scene.set_graph(g)
     dock.run(RunMode.FULL)
@@ -302,14 +304,30 @@ g.connect(calc.id, "OUTPUT", ex.id, "INPUT")
 rf = g.add_node("native:refactorfields")
 g.connect(calc.id, "OUTPUT", rf.id, "INPUT")
 dock.scene.set_graph(g)
-dock.run(RunMode.PREVIEW)
-t0 = time.time()
-while dock.task is not None and time.time() - t0 < 60:
-    app.processEvents()
-    time.sleep(0.02)
-for _ in range(20):
-    app.processEvents()
 scene = dock.scene
+# Nothing feeds an output, so nothing has run. The field picker previews the
+# upstream chain on demand to learn its fields.
+check(dock.task is None and not scene.schemas, "no output connected: nothing ran")
+pickers.pick_field(
+    scene, scene.node_items[ex.id], registry.get("native:extractbyattribute").input("FIELD"), None
+)
+
+
+def wait_for_dock():
+    t0 = time.time()
+    while dock.task is not None and time.time() - t0 < 60:
+        app.processEvents()
+        time.sleep(0.02)
+    for _ in range(20):
+        app.processEvents()
+
+
+check(dock.task is not None, "picker started a preview of the upstream node")
+wait_for_dock()
+check((calc.id, "OUTPUT") in scene.schemas, "upstream fields known after the picker's run")
+check(scene.node_items[ex.id].status is None, "the picker's run does not run the node itself")
+dock.run(RunMode.PREVIEW, [rf.id])  # "Run node" on the refactor node
+wait_for_dock()
 ups = scene.upstream_layers(ex.id, "INPUT")
 check(ups and ups[0].fields().names() == ["height", "name", "z"], [l.fields().names() for l in ups])
 check(ups[0].featureCount() > 0, "sample features for expression previews")

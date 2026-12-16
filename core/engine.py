@@ -4,6 +4,9 @@ Each node's result is cached under a hash of
 (node type + version, input values, upstream hashes, sampling key).
 Changing one parameter therefore re-runs only that node and what follows it,
 and preview results never get mixed up with full results.
+
+Live runs also remember failures: a node that failed is not retried while
+nothing that feeds it changes (explicit runs always retry).
 """
 
 from __future__ import annotations
@@ -95,6 +98,7 @@ class Engine:
     ) -> None:
         self.registry = registry
         self.cache = cache or ResultCache()
+        self.failures: OrderedDict[str, tuple[str, float]] = OrderedDict()  # cache_key -> (error, seconds)
         self.temp_dir = temp_dir or tempfile.mkdtemp(prefix="qnodes_")
         self.config = config or {}
 
@@ -107,13 +111,19 @@ class Engine:
         feedback: Any = None,
         resources: dict[str, Any] | None = None,
         input_hook: Callable[[Any], Any] | None = None,
+        unchanged: dict[str, str] | None = None,
     ) -> dict[str, NodeResult]:
-        """Evaluate the graph.
+        """Evaluate the nodes `targets` need (default: every node).
 
         `resources` is handed to every node (NodeContext.resources).
         `input_hook` is applied to every value passed along a link; the QGIS
         layer uses it to adopt layers into the worker thread.
+        `unchanged` maps node ids to the cache key of a result the caller still
+        holds (e.g. a viewer's layer on the map). Such a node is not run again
+        while its key stays the same, even if its type is not cached; it is
+        reported CACHED without outputs.
         """
+        unchanged = unchanged or {}
         if mode == RunMode.FULL or sampling is None:
             sampling = SamplingSettings.full()
         is_preview = not sampling.is_full
@@ -203,8 +213,23 @@ class Engine:
                 )
                 continue
 
+            if unchanged.get(node_id) == key:
+                results[node_id] = NodeResult(Status.CACHED, cache_key=key, sampling_label=sampling.label())
+                continue
+
+            if node_type.full_only and is_preview:
+                results[node_id] = NodeResult(
+                    Status.BLOCKED, error="Runs only with 'Run full' (never on preview data)", cache_key=key
+                )
+                continue
+
             if mode == RunMode.AUTO and graph.effective_policy(node_id) == RunPolicy.MANUAL:
                 results[node_id] = NodeResult(Status.BLOCKED, cache_key=key)
+                continue
+
+            failed = self.failures.get(key) if mode == RunMode.AUTO else None
+            if failed is not None:
+                results[node_id] = NodeResult(Status.ERROR, error=failed[0], seconds=failed[1], cache_key=key)
                 continue
 
             if node.muted:
@@ -227,14 +252,21 @@ class Engine:
             try:
                 outputs = node_type.compute(ctx, inputs) or {}
             except Exception as exc:  # node errors must never break the editor
-                results[node_id] = NodeResult(
-                    Status.ERROR,
-                    error=f"{type(exc).__name__}: {exc}",
-                    seconds=time.perf_counter() - start,
-                    cache_key=key,
-                )
+                if feedback is not None and feedback.isCanceled():
+                    canceled = True
+                    results[node_id] = NodeResult(Status.CANCELED)
+                    continue
+                error, seconds = f"{type(exc).__name__}: {exc}", time.perf_counter() - start
+                self._remember_failure(key, error, seconds)
+                results[node_id] = NodeResult(Status.ERROR, error=error, seconds=seconds, cache_key=key)
+                continue
+            if feedback is not None and feedback.isCanceled():
+                # A node may return early when canceled: its result is not trusted or cached.
+                canceled = True
+                results[node_id] = NodeResult(Status.CANCELED)
                 continue
             seconds = time.perf_counter() - start
+            self.failures.pop(key, None)
             if node_type.cache:
                 self.cache.put(key, outputs, seconds)
             results[node_id] = NodeResult(
@@ -242,6 +274,12 @@ class Engine:
             )
 
         return results
+
+    def _remember_failure(self, key: str, error: str, seconds: float) -> None:
+        self.failures[key] = (error, seconds)
+        self.failures.move_to_end(key)
+        while len(self.failures) > 256:
+            self.failures.popitem(last=False)
 
     @staticmethod
     def _bypass(node_type, inputs: dict[str, Any]) -> dict[str, Any]:

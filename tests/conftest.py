@@ -58,7 +58,16 @@ def registry(counter):
         return {"features": inp["features"]}
 
     def boom(ctx, inp):
+        counter.hit("boom")
         raise RuntimeError("boom")
+
+    def view(ctx, inp):
+        counter.hit("view")
+        return {}
+
+    def write(ctx, inp):
+        counter.hit("write")
+        return {}
 
     reg.register(
         NodeType(
@@ -97,5 +106,22 @@ def registry(counter):
     )
     reg.register(
         NodeType("test.boom", "Boom", "Test", [SocketDef("features", V)], [SocketDef("features", V)], boom)
+    )
+    reg.register(
+        NodeType(
+            "test.view", "View", "Output", [SocketDef("features", V)], [], view, cache=False, is_output=True
+        )
+    )
+    reg.register(
+        NodeType(
+            "test.write",
+            "Write",
+            "Output",
+            [SocketDef("features", V)],
+            [SocketDef("path", SocketType.STRING)],
+            write,
+            is_output=True,
+            full_only=True,
+        )
     )
     return reg

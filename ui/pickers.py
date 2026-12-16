@@ -113,10 +113,14 @@ def _no_layer_message(scene: GraphScene, item: NodeItem, sdef: SocketDef, what: 
             label = item.node_type.input(parent).display_name
         except KeyError:
             pass
-    scene.show_message(
-        f"Connect a layer to “{label}” (and run a preview if it is computed) to list its {what}. "
-        "You can also type the value."
-    )
+    links = scene.graph.links_into(item.node.id, parent) if parent else []
+    if links:
+        # Connected to a computed node that has not run yet (it may not feed an
+        # output): preview just that upstream chain, so its fields are known.
+        scene.request_run_node(links[0].from_node)  # pickers read the first layer
+        scene.show_message(f"Reading the {what} of “{label}” (preview run)… click again when it is done.")
+        return
+    scene.show_message(f"Connect a layer to “{label}” to list its {what}. You can also type the value.")
 
 
 def _menu_or_list(

@@ -25,6 +25,7 @@ from . import runtime
 
 T = SocketType
 VIEWER_TYPE_ID = "qnodes.viewer"
+EXPORT_TYPE_ID = "qnodes.export"
 
 
 # ---- helpers ---------------------------------------------------------------
@@ -216,7 +217,8 @@ def register(registry: NodeRegistry) -> None:
     )
     # The viewer hands a fresh copy of its input to the main thread, where the
     # dock shows it in the "QNodes Preview" group. Never cached: the copy is
-    # owned by the project once displayed.
+    # owned by the project once displayed. The dock tells the engine which
+    # viewers are still up to date on the map, so those are not run again.
     registry.register(
         NodeType(
             id=VIEWER_TYPE_ID,
@@ -226,16 +228,19 @@ def register(registry: NodeRegistry) -> None:
             outputs=[],
             compute=_view,
             cache=False,
+            is_output=True,
         )
     )
     registry.register(
         NodeType(
-            id="qnodes.export",
+            id=EXPORT_TYPE_ID,
             label="Export",
             category="Output",
             inputs=[SocketDef("layer", T.ANY), SocketDef("path", T.FILE, meta={"widget": "save_file"})],
             outputs=[SocketDef("path", T.FILE)],
             compute=_export,
             default_policy=RunPolicy.MANUAL,
+            is_output=True,
+            full_only=True,
         )
     )

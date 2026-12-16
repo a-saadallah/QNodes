@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSplitter,
@@ -22,10 +23,10 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core.engine import Engine, RunMode, Status
-from ..core.graph import Graph
+from ..core.graph import Graph, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
 from ..qgis_nodes import runtime
-from ..qgis_nodes.io_nodes import VIEWER_TYPE_ID
+from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from .scene import GraphScene
 from .task import GraphTask
 from .view import SHORTCUTS, GraphView
@@ -63,6 +64,8 @@ class QNodesDock(QDockWidget):
         self.task: GraphTask | None = None
         self._queued: tuple[RunMode, list[str] | None] | None = None  # run waiting for the current one
         self.viewer_layers: dict[str, str] = {}  # viewer node id -> preview layer id
+        self.viewer_keys: dict[str, str] = {}  # viewer node id -> cache key of the layer shown
+        self._last_run: Graph | None = None  # graph snapshot of the last finished run
         self.last_preview_seconds: float | None = None
 
         self._debounce = QTimer(self)
@@ -99,6 +102,8 @@ class QNodesDock(QDockWidget):
         self.help_btn = QPushButton("?")
         self.help_btn.setFixedWidth(26)
         self.help_btn.setToolTip("<pre>" + SHORTCUTS + "</pre>")
+        self.new_btn = QPushButton("New")
+        self.new_btn.setToolTip("Start a new graph (with a Viewer and an Export node)")
         self.open_btn = QPushButton("Open…")
         self.save_btn = QPushButton("Save…")
         for w in (
@@ -113,6 +118,7 @@ class QNodesDock(QDockWidget):
         ):
             bar.addWidget(w)
         bar.addStretch(1)
+        bar.addWidget(self.new_btn)
         bar.addWidget(self.open_btn)
         bar.addWidget(self.save_btn)
         bar.addWidget(self.help_btn)
@@ -143,6 +149,7 @@ class QNodesDock(QDockWidget):
         self.cancel_btn.clicked.connect(self.cancel)
         self.mode_combo.currentIndexChanged.connect(self._sampling_changed)
         self.fraction_spin.valueChanged.connect(self._sampling_changed)
+        self.new_btn.clicked.connect(self.new_graph)
         self.open_btn.clicked.connect(self.open_file)
         self.save_btn.clicked.connect(self.save_file)
         self.add_btn.clicked.connect(
@@ -159,6 +166,7 @@ class QNodesDock(QDockWidget):
 
     def _edited(self, affects_results: bool) -> None:
         if affects_results:
+            self._drop_stale_viewers()
             self.graph_changed()
 
     def _message(self, text: str) -> None:
@@ -185,19 +193,41 @@ class QNodesDock(QDockWidget):
             self._debounce.start()
 
     def run(self, mode: RunMode, targets: list[str] | None = None) -> None:
+        """Run `targets` (default: every connected Viewer/Export node) and what feeds them.
+
+        Nodes that do not lead to an output never run, and nodes whose inputs
+        did not change come from the cache."""
         if self.task is not None:
-            # Never two runs at once: they would share the result cache.
-            # Stop the current one; this run starts when it has finished.
-            self._queued = (mode, targets)
-            self.task.cancel()
+            # Never two runs at once: they share the result cache. The new run
+            # waits; the current one is stopped only when its work is now useless.
+            if not (self._queued and self._queued[0] != RunMode.AUTO and mode == RunMode.AUTO):
+                self._queued = (mode, targets)
+            if self._should_cancel(mode):
+                self.task.cancel()
             return
-        if not self.graph.nodes:
+        scope_all = targets is None
+        if scope_all:
+            targets = self.graph.output_nodes()
+        if not targets:
+            self.scene.apply_results({}, clear_others=True)
+            if self.graph.nodes:
+                self.status.setText("Nothing to run: connect a node to a Viewer or Export node")
             return
         self.engine.config = tool_config()
         sampling = self.sampling()
-        resources = runtime.prepare_resources(self.graph)  # main thread: copies of project layers
-        self.task = GraphTask(self.engine, self.graph.to_dict(), mode, sampling, targets, resources)
-        self.scene.mark_running(self.graph.topological_order(targets) if targets else None)
+        order = self.graph.topological_order(targets)
+        resources = runtime.prepare_resources(self.graph, order)  # main thread: copies of project layers
+        self.task = GraphTask(
+            self.engine,
+            self.graph.to_dict(),
+            mode,
+            sampling,
+            targets,
+            resources,
+            unchanged=self._shown_viewers(),
+        )
+        self.task.scope_all = scope_all
+        self.scene.mark_running(self._likely_to_run(order))
         self.task.log.connect(self.log_view.appendPlainText)
         task = self.task
         task.taskCompleted.connect(lambda: self._finished(task))
@@ -205,6 +235,52 @@ class QNodesDock(QDockWidget):
         self.cancel_btn.setEnabled(True)
         self.status.setText(f"Running {mode.value} ({sampling.label() or 'full data'})…")
         QgsApplication.taskManager().addTask(task)
+
+    def _should_cancel(self, mode: RunMode) -> bool:
+        """Stop the running task for a new run? Only when what it computes is outdated."""
+        task = self.task
+        if mode != RunMode.AUTO:
+            return True  # an explicit run replaces whatever is running
+        if task.mode != RunMode.AUTO:
+            return False  # live edits never interrupt an explicit run; they run after it
+        if task.sampling.cache_key() != self.sampling().cache_key():
+            return True
+        needed = set(task.graph.topological_order(task.targets))
+        return bool(needed & changed_nodes(task.graph, self.graph))
+
+    def _likely_to_run(self, order: list[str]) -> list[str]:
+        """Nodes to show as running: those edited since the last run or without a result.
+        The others will come from the cache, so they keep their status."""
+        if self._last_run is None:
+            return order
+        dirty = changed_nodes(self._last_run, self.graph)
+        items = self.scene.node_items
+        return [
+            nid
+            for nid in order
+            if nid in dirty
+            or nid not in self._last_run.nodes
+            or (nid in items and items[nid].status not in ("ok", "cached"))
+        ]
+
+    def _shown_viewers(self) -> dict[str, str]:
+        """Viewers whose layer is still on the map: not re-run while their input is unchanged."""
+        project = QgsProject.instance()
+        return {
+            nid: key
+            for nid, key in self.viewer_keys.items()
+            if project.mapLayer(self.viewer_layers.get(nid, "")) is not None
+        }
+
+    def _drop_stale_viewers(self) -> None:
+        """Remove the preview layers of viewers that were deleted or disconnected."""
+        live = set(self.graph.output_nodes())
+        project = QgsProject.instance()
+        for nid in [n for n in self.viewer_layers if n not in live]:
+            layer_id = self.viewer_layers.pop(nid)
+            self.viewer_keys.pop(nid, None)
+            if project.mapLayer(layer_id):
+                project.removeMapLayer(layer_id)
 
     def cancel(self) -> None:
         self._queued = None
@@ -226,6 +302,8 @@ class QNodesDock(QDockWidget):
         task.resources.clear()
         # Before another run can start: note the fields/bands of every result for the pickers.
         self.scene.capture_outputs(task.results)
+        if not task.isCanceled():
+            self._last_run = task.graph
         if task is self.task:
             self.task = None
             self.cancel_btn.setEnabled(False)
@@ -248,10 +326,12 @@ class QNodesDock(QDockWidget):
             msg += f" · {len(errors)} error(s)"
         blocked = sum(1 for r in task.results.values() if r.status == Status.BLOCKED)
         if blocked:
-            msg += f" · {blocked} manual node(s) waiting for Run"
+            msg += f" · {blocked} node(s) waiting for Run preview / Run full"
+        ran = sum(1 for r in task.results.values() if r.status == Status.OK)
+        reused = sum(1 for r in task.results.values() if r.status == Status.CACHED)
+        msg += f" · {ran} ran, {reused} unchanged"
         self.status.setText(msg)
-        if task.results:
-            self.scene.apply_results(task.results)
+        self.scene.apply_results(task.results, clear_others=task.scope_all)
 
     def _publish_viewers(self, task: GraphTask) -> None:
         project = QgsProject.instance()
@@ -266,6 +346,7 @@ class QNodesDock(QDockWidget):
             layer = result.outputs.get("layer")
             if not isinstance(layer, QgsMapLayer):
                 continue
+            self.viewer_keys[nid] = result.cache_key
             old = self.viewer_layers.pop(nid, None)
             if old and project.mapLayer(old):
                 project.removeMapLayer(old)
@@ -279,8 +360,28 @@ class QNodesDock(QDockWidget):
 
     # ---- persistence -----------------------------------------------------------
 
+    def default_graph(self) -> Graph:
+        """A new graph starts with the two outputs: a Viewer and an Export node."""
+        graph = Graph(self.registry)
+        if VIEWER_TYPE_ID in self.registry:
+            graph.add_node(VIEWER_TYPE_ID, position=(400.0, 0.0))
+        if EXPORT_TYPE_ID in self.registry:
+            graph.add_node(EXPORT_TYPE_ID, position=(400.0, 140.0))
+        return graph
+
+    def new_graph(self) -> None:
+        if self.graph.nodes and (
+            QMessageBox.question(self, "QNodes", "Discard the current graph and start a new one?")
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.scene.set_graph(self.default_graph())
+        self._drop_stale_viewers()
+        self.view.frame()
+
     def load_graph(self, data: dict) -> None:
         self.scene.set_graph(Graph.from_dict(data, self.registry))
+        self._drop_stale_viewers()
         self.view.frame()
         missing = self.graph.missing_types()
         if missing:
@@ -308,8 +409,9 @@ class QNodesDock(QDockWidget):
 
     def read_from_project(self, *_):
         runtime.dispose(self.engine)  # cached results belong to the previous project
+        self._last_run = None
         text, ok = QgsProject.instance().readEntry(PROJECT_SCOPE, "graph", "")
         if ok and text:
             self.load_graph(json.loads(text))
         else:
-            self.scene.set_graph(Graph(self.registry))
+            self.scene.set_graph(self.default_graph())

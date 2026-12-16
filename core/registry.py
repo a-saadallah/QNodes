@@ -62,6 +62,8 @@ class NodeType:
     platforms: tuple[str, ...] = ("windows", "linux", "macos")
     version: int = 1  # bump when compute behaviour changes (invalidates caches)
     cache: bool = True  # False: always recompute (e.g. viewers handing out fresh copies)
+    is_output: bool = False  # a run target: viewers, exports (what the graph is run for)
+    full_only: bool = False  # never runs on preview data (e.g. writing files)
 
     def input(self, name: str) -> SocketDef:
         for s in self.inputs:
@@ -74,6 +76,11 @@ class NodeType:
             if s.name == name:
                 return s
         raise KeyError(f"{self.id}: no output '{name}'")
+
+    @property
+    def is_sink(self) -> bool:
+        """Runs are made for these nodes: outputs, and nodes without outputs (side effects)."""
+        return self.is_output or not self.outputs
 
     @property
     def available(self) -> bool:
