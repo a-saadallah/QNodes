@@ -60,6 +60,17 @@ class _AnswerYes:
                 box.accept()
 
 
+# Algorithms shown in an open dialog. QGIS's panel keeps a plain pointer to its
+# algorithm, so the Python object must outlive the panel: it is released only
+# after the dialog (and the panel in it) has been destroyed.
+_ALIVE: set = set()
+
+
+def _keep_until_destroyed(dialog: QDialog, alg) -> None:
+    _ALIVE.add(alg)
+    dialog.destroyed.connect(lambda *_: QTimer.singleShot(0, lambda: _ALIVE.discard(alg)))
+
+
 def _panel_class():
     from processing.gui.ParametersPanel import ParametersPanel  # needs Processing loaded
 
@@ -104,6 +115,8 @@ class ParametersDialog(QDialog):
         self.setWindowTitle(f"{self.node.label or self.node_type.label} — parameters")
         self.resize(560, 640)
 
+        self.alg = alg
+        _keep_until_destroyed(self, alg)  # the panel only holds a pointer to it
         self.bar = QgsMessageBar(self)
         self.panel = _panel_class()(self, alg)
         self._linked: set[str] = set()

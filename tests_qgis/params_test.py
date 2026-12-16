@@ -355,9 +355,45 @@ w.setParameterValue("z", dlg.panel.processing_context)
 dlg.accept()
 check(scene.graph.nodes[ex.id].values["FIELD"] == "z", scene.graph.nodes[ex.id].values)
 print("parameter panel ok")
+dlg.deleteLater()
+
+# The panel keeps only a pointer to its algorithm. A change that makes QGIS recompute
+# other values (IDW: extent -> output raster size) used to reach a freed algorithm and
+# crash with "Access violation - no RTTI data".
+if "qgis:idwinterpolation" in registry:
+    import gc
+
+    from qgis.gui import QgsExtentWidget
+    from qgis.PyQt import sip
+    from qgis.PyQt.QtCore import QPointF
+
+    from qnodes.ui import params_dialog
+
+    idw = scene.add_node("qgis:idwinterpolation", QPointF(0, 900))
+    dlg = ParametersDialog(scene, idw)
+    gc.collect()
+    dlg.panel.wrappers["INTERPOLATION_DATA"].setValue(f"{pts.source()}::~::0::~::0::~::0")
+    extent = sip.cast(dlg.panel.wrappers["EXTENT"].wrappedWidget(), QgsExtentWidget)
+    extent.setOutputExtentFromLayer(pts)  # what "Calculate from Layer" does
+    for _ in range(10):
+        app.processEvents()
+    check("EPSG:3857" in str(dlg.panel.wrappers["EXTENT"].parameterValue()), "extent taken from the layer")
+    dlg.accept()
+    check(
+        "EPSG:3857" in str(scene.graph.nodes[idw.node.id].values.get("EXTENT")),
+        scene.graph.nodes[idw.node.id].values,
+    )
+    dlg.deleteLater()
+    dlg = None
+    from qgis.PyQt.QtCore import QCoreApplication, QEvent
+
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # QGIS's event loop does this
+    for _ in range(10):
+        app.processEvents()
+    check(not params_dialog._ALIVE, "algorithm released after the dialog is gone")
+    print("IDW extent from layer ok")
 
 # Layers must be freed before QGIS shuts down.
-dlg.deleteLater()
 for _name in ("dlg", "w", "ups", "layer", "merged", "c", "gl", "rf", "ag", "out", "r"):
     globals().pop(_name, None)
 runtime.dispose(engine)
