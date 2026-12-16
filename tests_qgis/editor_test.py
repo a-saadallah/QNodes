@@ -316,6 +316,85 @@ finally:
     save_tool_config({k: backup.get(k, "") for k in set(backup) | {"snap_home", "cloudcompare_path"}})
 assert tool_config() == backup
 
+# --- Stop: quick, visible, results of finished nodes kept; Esc stops too ---
+from qnodes.core.registry import NodeType
+from qnodes.core.sockets import SocketDef, SocketType
+
+
+def _slow(ctx, inputs):
+    for _ in range(600):  # 30 s unless stopped
+        if ctx.is_canceled():
+            return {}
+        time.sleep(0.05)
+    return {"out": None}
+
+
+reg.register(NodeType("test.slow", "Slow", "Test", [], [SocketDef("out", SocketType.ANY)], _slow))
+stop_tab = dock.new_graph()
+pump()
+slow_item = dock.scene.add_node("test.slow", QPointF(0, 0))
+dock.scene.connect_to_viewer(slow_item)
+pump()
+assert dock._escape() is False, "Esc does nothing while idle"
+dock.run(RunMode.PREVIEW)
+t0 = time.time()
+while dock.task is not None and dock.task.current_node != slow_item.node.id and time.time() - t0 < 10:
+    pump()
+    time.sleep(0.02)
+assert dock.task is not None and dock.task.current_node == slow_item.node.id
+assert dock._escape() is True
+assert dock.status.text().startswith("Stopping"), dock.status.text()
+assert not dock.cancel_btn.isEnabled()
+t0 = time.time()
+while dock.task is not None and time.time() - t0 < 10:
+    pump()
+    time.sleep(0.02)
+stop_seconds = time.time() - t0
+pump(20)
+print("stop:", f"{stop_seconds:.2f}s", "|", dock.status.text(), "|", slow_item.status)
+assert dock.task is None and stop_seconds < 2
+assert dock.status.text().startswith("Stopped after"), dock.status.text()
+assert slow_item.status == "canceled"
+assert not dock.progress.isVisible()
+dock.delete_graph(dock.tabs.index(stop_tab), confirm=False)
+pump()
+
+# --- Export never leaves a half-written file ---
+import glob
+import tempfile
+
+from qgis.core import QgsProcessingFeedback
+
+from qnodes.core.registry import NodeContext
+from qnodes.core.sampling import SamplingSettings
+from qnodes.qgis_nodes import io_nodes
+
+out_dir = tempfile.mkdtemp(prefix="qnodes_export_")
+
+
+def export_ctx(canceled=False):
+    fb = QgsProcessingFeedback()
+    if canceled:
+        fb.cancel()
+    return NodeContext(SamplingSettings.full(), False, out_dir, feedback=fb)
+
+
+for name in ("trees.gpkg", "trees.shp"):
+    target = os.path.join(out_dir, name)
+    res = io_nodes._export(export_ctx(), {"layer": pts, "path": target})
+    assert res["path"] == target and QgsVectorLayer(target, "t", "ogr").featureCount() == 2000, res
+    before = {p: os.path.getmtime(p) for p in glob.glob(os.path.join(out_dir, "trees.*"))}
+    try:
+        io_nodes._export(export_ctx(canceled=True), {"layer": pts, "path": target})
+        raise AssertionError("a stopped export must not succeed")
+    except Exception as exc:
+        assert "AssertionError" not in type(exc).__name__, exc
+    after = {p: os.path.getmtime(p) for p in glob.glob(os.path.join(out_dir, "trees.*"))}
+    assert after == before, "a stopped export changed the existing file"
+    assert QgsVectorLayer(target, "t", "ogr").featureCount() == 2000
+assert not glob.glob(os.path.join(out_dir, ".qnodes-export-*")), "temporary export folders left behind"
+print("stop and export ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

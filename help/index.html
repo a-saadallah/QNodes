@@ -228,8 +228,8 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><td><span class="call">2</span></td><td>Graphs menu</td><td>New, import, rename, duplicate, export and delete graphs.</td></tr>
   <tr><td><span class="call">3</span></td><td>Add node</td><td>Opens the node search (same as <kbd>Shift</kbd>+<kbd>A</kbd>).</td></tr>
   <tr><td><span class="call">4</span></td><td>Run preview · Run full · Stop</td><td><b>Run preview</b> runs the graph's outputs on the
-    preview sample. <b>Run full</b> runs them on all data and is the only run that writes exports. <b>Stop</b> cancels
-    the current run. See <a href="#running">Running</a>.</td></tr>
+    preview sample. <b>Run full</b> runs them on all data and is the only run that writes exports. <b>Stop</b> (<kbd>Esc</kbd>)
+    stops the current run safely. See <a href="#stopping">Stopping a run</a>.</td></tr>
   <tr><td><span class="call">5</span></td><td>Live</td><td>When on (green), the graph re-runs on the preview sample shortly after every change.</td></tr>
   <tr><td><span class="call">6</span></td><td>Sample</td><td>How the preview sample is taken and how big it is. See <a href="#sampling">Preview sampling</a>.</td></tr>
   <tr><td><span class="call">7</span></td><td>Frame all · Settings · Help</td><td>Zoom to show every node · where external tools are installed
@@ -430,6 +430,20 @@ connected. QNodes runs them and everything they need, and nothing else.</p>
     Live changes never interrupt a Run preview or Run full that you started.</li>
   <li>Preview and full results are cached separately, so switching between them is instant once both have run.</li>
 </ul>
+<h3 id="stopping">Stopping a run</h3>
+<p>Press <b>■ Stop</b> or <kbd>Esc</kbd> at any moment. It is always safe:</p>
+<ul>
+  <li><b>Finished nodes are kept.</b> Their results stay in the cache, so the next run starts where this one stopped.</li>
+  <li><b>The node that was running is thrown away</b>, never half-used or cached. Its badge turns grey (stopped).</li>
+  <li><b>Exports never leave a broken file.</b> An Export writes to a temporary file next to the destination and only
+    replaces the old file when writing finished. Stopped: the old file stays exactly as it was.</li>
+  <li><b>External tools are ended with everything they started</b> (e.g. SNAP's Java process), within a fraction of a
+    second, also while they print nothing.</li>
+</ul>
+<p>The status bar shows <i>Stopping…</i> while QNodes waits for the running node. Processing algorithms stop between
+  features, which is usually immediate. A few steps cannot be interrupted (for example one large GDAL operation); then
+  the status says so, the step finishes in the background and its result is discarded. You can keep editing meanwhile.
+  The × in QGIS's task manager stops the run the same way.</p>
 <h3>Output nodes</h3>
 <table>
   <tr><th style="width:120px">Node</th><th>What it does</th></tr>
@@ -517,6 +531,7 @@ the graph (the layer input nodes), so every node downstream works on less data. 
   <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Run preview</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>Run full</td></tr>
   <tr><td class="key">Click a ▶ badge</td><td>Run that node (preview)</td></tr>
+  <tr><td class="key"><kbd>Esc</kbd></td><td>Stop the running graph (canvas focused, not while typing)</td></tr>
 </table>
 <h3>Navigating</h3>
 <table>

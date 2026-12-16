@@ -18,6 +18,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -291,36 +292,147 @@ def build_command(
     return [resolve_executable(manifest, config, platform), *args]
 
 
+class Canceled(ManifestError):
+    """The run was stopped while the tool was running."""
+
+
+_POLL = 0.1  # seconds between checks for Stop while a tool runs (also when it prints nothing)
+_GRACE = 3.0  # seconds a tool gets to exit after a polite stop before it is killed
+
+
+def _popen_options() -> dict[str, Any]:
+    """Start tools in their own process group so Stop reaches their child processes
+    too (SNAP's gpt starts Java, wrappers start the real program), and never let
+    them wait for keyboard input or open a console window."""
+    opts: dict[str, Any] = {"stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        opts["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
+            subprocess, "CREATE_NO_WINDOW", 0
+        )
+    else:
+        opts["start_new_session"] = True
+    return opts
+
+
+def kill_process_tree(proc: subprocess.Popen, grace: float = _GRACE) -> None:
+    """Stop a tool and everything it started. Safe to call when it already exited."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        # taskkill /T also ends the children; Popen.kill() would only end the top process.
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        import signal
+
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)  # polite first: tools may clean up
+            proc.wait(grace)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+    if proc.poll() is None:
+        proc.kill()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run_command(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> str:
-    """Run without a shell, stream output to the log, honour cancel."""
+    """Run without a shell and stream output to the log.
+
+    Stop is checked every 0.1 s, also while the tool prints nothing, and ends the
+    tool together with every process it started.
+    """
+    import queue
+    import threading
+
     env = {**os.environ, **manifest.env}
     progress = re.compile(manifest.progress_regex) if manifest.progress_regex else None
     ctx.log("$ " + " ".join(shlex.quote(a) for a in args))
     proc = subprocess.Popen(
-        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=ctx.temp_dir
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        env=env,
+        cwd=ctx.temp_dir,
+        **_popen_options(),
     )
-    lines: list[str] = []
     assert proc.stdout is not None
-    for line in proc.stdout:
-        lines.append(line)
-        ctx.log(line.rstrip())
-        if progress and ctx.feedback is not None:
-            m = progress.search(line)
-            if m:
-                try:
-                    ctx.feedback.setProgress(float(m.group(1)))
-                except (ValueError, IndexError):
-                    pass
-        if ctx.is_canceled():
-            proc.kill()
-            proc.wait()
-            raise ManifestError("canceled")
-    code = proc.wait()
+    stream = proc.stdout
+    lines_in: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        try:
+            for line in stream:
+                lines_in.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            lines_in.put(None)  # end of output
+
+    reader = threading.Thread(target=read, name="qnodes-tool-output", daemon=True)
+    reader.start()
+    lines: list[str] = []
+    try:
+        while True:
+            if ctx.is_canceled():
+                ctx.log(f"Stopping {manifest.label}…")
+                kill_process_tree(proc)
+                raise Canceled("canceled")
+            try:
+                line = lines_in.get(timeout=_POLL)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            lines.append(line)
+            ctx.log(line.rstrip())
+            if progress and ctx.feedback is not None:
+                m = progress.search(line)
+                if m:
+                    try:
+                        ctx.feedback.setProgress(float(m.group(1)))
+                    except (ValueError, IndexError):
+                        pass
+        code = proc.wait()
+    finally:
+        if proc.poll() is None:  # an error in this function: never leave the tool running
+            kill_process_tree(proc)
+        reader.join(1.0)
+        stream.close()
     output = "".join(lines)
     if code not in manifest.success_codes:
         tail = "".join(lines[-20:])
         raise ManifestError(f"{manifest.label} exited with code {code}\n{tail}")
     return output
+
+
+def _remove_files(paths) -> None:
+    for p in paths:
+        try:
+            if os.path.isdir(p):
+                shutil.rmtree(p, ignore_errors=True)
+            elif os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
 
 
 def make_node_type(manifest: ToolManifest, io: IOAdapter | None = None) -> NodeType:
@@ -335,9 +447,15 @@ def make_node_type(manifest: ToolManifest, io: IOAdapter | None = None) -> NodeT
         for sdef in manifest.outputs:
             if sdef.type in DATA_TYPES:
                 ext = sdef.meta["format"][0]
-                out_paths[sdef.name] = os.path.join(ctx.temp_dir, f"{ctx.node_id}_{sdef.name}.{ext}")
+                # A fresh name per run: an earlier (cached) result keeps its file intact.
+                tag = uuid.uuid4().hex[:8]
+                out_paths[sdef.name] = os.path.join(ctx.temp_dir, f"{ctx.node_id}_{sdef.name}_{tag}.{ext}")
                 values[sdef.name] = out_paths[sdef.name]
-        stdout = run_command(build_command(manifest, values, ctx.config), ctx, manifest)
+        try:
+            stdout = run_command(build_command(manifest, values, ctx.config), ctx, manifest)
+        except BaseException:
+            _remove_files(out_paths.values())  # half-written results must never be picked up
+            raise
         results: dict[str, Any] = {}
         for sdef in manifest.outputs:
             if sdef.name in out_paths:

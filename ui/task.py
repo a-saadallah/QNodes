@@ -90,12 +90,19 @@ class GraphTask(QgsTask):
         self.seconds = time.perf_counter() - start
         return not self.isCanceled()
 
+    def _sync_cancel(self) -> None:
+        """A stop from QGIS's task manager (the × in its status bar) reaches the nodes too."""
+        if self.isCanceled() and not self.feedback.isCanceled():
+            self.feedback.cancel()
+
     def _node_started(self, node_id: str, index: int, total: int) -> None:
+        self._sync_cancel()
         self._current, self._index, self._total, self._last_emit = node_id, index, max(total, 1), -1.0
         self.setProgress(100.0 * index / self._total)
         self.nodeStarted.emit(node_id, index, total)
 
     def _node_progress(self, percent: float) -> None:
+        self._sync_cancel()
         node_id = self._current
         if node_id is None:
             return
@@ -112,6 +119,14 @@ class GraphTask(QgsTask):
         self.setProgress(100.0 * (self._index + 1) / self._total)
         self.nodeDone.emit(node_id, result)
 
+    @property
+    def current_node(self) -> str | None:
+        """The node being computed right now (None between nodes)."""
+        return self._current
+
     def cancel(self) -> None:
+        """Ask the run to stop. Nodes check this often: Processing between features,
+        external tools every 0.1 s (they are killed with their child processes).
+        Results finished before the stop stay cached and are reused next time."""
         self.feedback.cancel()
         super().cancel()

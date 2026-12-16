@@ -50,6 +50,7 @@ from .task import GraphTask
 from .view import SHORTCUTS, GraphView
 
 PREVIEW_GROUP = "QNodes Preview"
+STOP_HINT_MS = 4000  # after Stop: explain the wait when the running node takes longer than this
 GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group belongs to
 PROJECT_SCOPE = "qnodes"
 FILE_FILTER = "QNodes graph (*.qgn)"
@@ -127,6 +128,7 @@ class QNodesDock(QDockWidget):
 
         self._blank_scene = GraphScene(self.registry, parent=self)  # shown only while tabs are rebuilt
         self.view = GraphView(self._blank_scene)
+        self.view.stop_requested = self._escape
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("QNodesLog")
         self.log_view.setReadOnly(True)
@@ -185,7 +187,12 @@ class QNodesDock(QDockWidget):
             "mActionStart.svg",
             "Run the graph's outputs on all data, writes exports (Ctrl+Shift+Enter)",
         )
-        self.cancel_btn = self._tool_button("Stop", "mActionStop.svg", "Stop the current run", "QNodesStop")
+        self.cancel_btn = self._tool_button(
+            "Stop",
+            "mActionStop.svg",
+            "Stop the current run (Esc). Finished nodes are kept and reused next time.",
+            "QNodesStop",
+        )
         self.cancel_btn.setEnabled(False)
         self.auto_check = self._tool_button(
             "Live",
@@ -683,7 +690,7 @@ class QNodesDock(QDockWidget):
     @pyqtSlot(str, int, int)
     def _node_started(self, node_id: str, index: int, total: int) -> None:
         task, _ = self._task_item(node_id)
-        if task is self.task:
+        if task is self.task and not task.isCanceled():
             self.status.setText(self._running_text(task, node_id, index, total))
 
     @pyqtSlot(str, float)
@@ -743,10 +750,45 @@ class QNodesDock(QDockWidget):
         ]
 
     def cancel(self) -> None:
+        """Stop the running graph and drop waiting runs. Safe at any moment: nodes
+        finished before the stop keep their (cached) results, the stopped node's
+        partial result is thrown away, and exports never leave half-written files."""
         self._queue.clear()
-        if self.task is not None:
-            self.task.cancel()
+        task = self.task
         self.cancel_btn.setEnabled(False)
+        if task is None or task.isCanceled():
+            return
+        task.cancel()
+        self._set_state("warning", self._stopping_text(task))
+        # Most nodes stop within a moment; tell the user when one takes longer.
+        QTimer.singleShot(STOP_HINT_MS, lambda: self._still_stopping(task))
+
+    def _escape(self) -> bool:
+        if self.task is None or self.task.isCanceled():
+            return False
+        self.cancel()
+        return True
+
+    def _node_name(self, task: GraphTask, node_id: str | None) -> str:
+        node = task.graph.nodes.get(node_id) if node_id else None
+        if node is None:
+            return ""
+        node_type = self.registry.get(node.type_id) if node.type_id in self.registry else None
+        return node.label or (node_type.label if node_type else node.type_id)
+
+    def _stopping_text(self, task: GraphTask) -> str:
+        name = self._node_name(task, task.current_node)
+        return f"Stopping… waiting for “{name}” to finish its current step" if name else "Stopping…"
+
+    def _still_stopping(self, task: GraphTask) -> None:
+        if task is not self.task:
+            return  # already stopped
+        name = self._node_name(task, task.current_node) or "The running step"
+        self._set_state(
+            "warning",
+            f"Still stopping: “{name}” can't be interrupted mid-step. "
+            "Its result will be thrown away; you can keep editing meanwhile.",
+        )
 
     def shutdown(self) -> None:
         """Plugin unload / QGIS exit: stop runs and free cached layers safely."""
@@ -805,7 +847,10 @@ class QNodesDock(QDockWidget):
         if errors:
             parts.append(f"{len(errors)} error(s), see Log")
         if task.isCanceled():
-            parts = ["Stopped"]
+            kept = ran + reused
+            parts = [f"Stopped after {task.seconds:.1f}s"]
+            if kept:
+                parts.append(f"{kept} finished node{'s' if kept != 1 else ''} kept (reused next run)")
         state = "error" if errors else "warning" if blocked or task.isCanceled() else "ok"
         where = "" if tab is self.active else f"“{tab.name}”: "
         self._set_state(state, where + " · ".join(parts))

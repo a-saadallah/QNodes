@@ -25,6 +25,7 @@ Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
+Esc                             stop the running graph
 F1                              help (symbols, shortcuts, everything)
 Ctrl+Z · Ctrl+Shift+Z           undo · redo
 Middle-drag / Alt+drag · wheel  pan · zoom"""
@@ -34,6 +35,7 @@ class GraphView(QGraphicsView):
     def __init__(self, scene: GraphScene, parent=None) -> None:
         super().__init__(scene, parent)
         self.gscene = scene
+        self.stop_requested = None  # set by the dock: Esc stops a run; returns True when it did
         scene.search_opener = self._open_link_search
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing
@@ -281,6 +283,8 @@ class GraphView(QGraphicsView):
             open_help()
         elif key == Qt.Key.Key_F and not ctrl:
             self.frame(only_selected=True)
+        elif key == Qt.Key.Key_Escape and self.stop_requested is not None and self.stop_requested():
+            pass  # stopped the running graph
         else:
             super().keyPressEvent(event)
             return

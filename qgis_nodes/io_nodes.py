@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+import os
+import shutil
+import tempfile
 from typing import Any
 
 from qgis.core import (
@@ -169,17 +172,68 @@ def _input_node(type_id: str, label: str, stype: SocketType, cls, sampler) -> No
     )
 
 
-def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
-    if ctx.is_preview:
-        raise RuntimeError("Export only runs with 'Run full', so preview data is never written to disk.")
-    layer, path = inp["layer"], inp["path"]
+_SHAPEFILE_PARTS = (".shp", ".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".qmd", ".shp.xml")
+
+
+def _plain_file(path: str) -> bool:
+    """A file on disk (not a database URI, a layer inside a GeoPackage, or memory:)."""
+    return (
+        bool(path)
+        and "|" not in path
+        and "://" not in path
+        and not path.lower().startswith(("memory:", "postgres:", "postgresql:", "ogr:", "dbname="))
+    )
+
+
+def _write(layer, path: str, ctx: NodeContext) -> str:
     if isinstance(layer, QgsRasterLayer):
-        _run("gdal:translate", {"INPUT": layer, "OUTPUT": path}, ctx)
+        result = _run("gdal:translate", {"INPUT": layer, "OUTPUT": path}, ctx)
     elif isinstance(layer, QgsVectorLayer):
-        _run("native:savefeatures", {"INPUT": layer, "OUTPUT": path}, ctx)
+        result = _run("native:savefeatures", {"INPUT": layer, "OUTPUT": path}, ctx)
     else:
         raise TypeError(f"cannot export {type(layer).__name__}")
-    return {"path": path}
+    out = result.get("OUTPUT") if isinstance(result, dict) else None
+    return out if isinstance(out, str) and out else path
+
+
+def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
+    """Write the layer to its file without ever leaving a half-written one.
+
+    The file is written into a temporary folder next to the destination and only
+    moved into place when writing finished and the run was not stopped. A file
+    already at the destination stays untouched until then.
+    """
+    if ctx.is_preview:
+        raise RuntimeError("Export only runs with 'Run full', so preview data is never written to disk.")
+    layer, path = inp["layer"], str(inp["path"] or "")
+    if not isinstance(layer, (QgsRasterLayer, QgsVectorLayer)):
+        raise TypeError(f"cannot export {type(layer).__name__}")
+    if not _plain_file(path):
+        return {"path": _write(layer, path, ctx)}  # databases write their own transactions
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix=".qnodes-export-", dir=folder)
+    try:
+        written = _write(layer, os.path.join(stage, os.path.basename(path)), ctx)
+        if ctx.is_canceled():
+            raise RuntimeError("canceled before the file was complete; the destination was not changed")
+        final = os.path.join(folder, os.path.basename(written))
+        if final.lower().endswith(".shp"):
+            # Old index or sidecar files of a previous shapefile would not match the new one.
+            stem = final[:-4]
+            for ext in _SHAPEFILE_PARTS:
+                if os.path.exists(stem + ext):
+                    os.remove(stem + ext)
+        try:
+            for name in os.listdir(stage):
+                os.replace(os.path.join(stage, name), os.path.join(folder, name))
+        except PermissionError:
+            raise RuntimeError(
+                f"cannot replace {final}: it is open in QGIS or another program. Close it and run again."
+            ) from None
+        return {"path": final}
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def _view(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:

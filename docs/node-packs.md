@@ -58,6 +58,15 @@ version: 1                           # bump when behaviour changes (clears cache
   directly. Otherwise it is converted to the first listed format in the temp folder.
 - Outputs are loaded back as layers of the declared type.
 - In preview runs the tool automatically receives the sampled (smaller) data.
+- Each run gets new output file names, so a new run never overwrites the file of a cached result.
+
+## Stop
+
+When the user presses Stop, QNodes ends the tool **and every process it started** (Windows:
+`taskkill /T`; Linux/macOS: the tool runs in its own process group, which gets SIGTERM, then
+SIGKILL after 3 s). This is checked every 0.1 s, even while the tool prints nothing. The
+outputs the tool was writing are deleted. Tools get no keyboard input (stdin is closed) and,
+on Windows, no console window.
 
 ## Testing a manifest
 
