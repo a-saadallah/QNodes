@@ -44,6 +44,10 @@ Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile
 
 ## Using the editor
 
+The built-in help explains every symbol, colour and shortcut: press **F1** in the editor,
+click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It opens
+[help/index.html](help/index.html) in your browser.
+
 | Action | How |
 |---|---|
 | Several graphs | Tabs above the editor: **+** adds one, double-click renames, drag to reorder, right-click or *Graphs* to duplicate, delete, import or export (`.qgn`). All graphs are saved in the QGIS project |

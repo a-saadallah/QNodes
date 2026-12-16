@@ -42,6 +42,7 @@ from ..qgis_nodes import runtime
 from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from . import theme
 from .graphbar import GraphBar, icon
+from .help import open_help
 from .scene import GraphScene
 from .task import GraphTask
 from .view import SHORTCUTS, GraphView
@@ -217,7 +218,9 @@ class QNodesDock(QDockWidget):
         self.fraction_spin.setFixedWidth(64)
 
         self.frame_btn = self._tool_button("", "mActionZoomFullExtent.svg", "Frame all nodes (Home)")
-        self.help_btn = self._tool_button("", "mActionHelpContents.svg", "<pre>" + SHORTCUTS + "</pre>")
+        self.help_btn = self._tool_button(
+            "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
+        )
 
         bar.addWidget(self.add_btn)
         bar.addSeparator()
@@ -251,7 +254,7 @@ class QNodesDock(QDockWidget):
             )
         )
         self.frame_btn.clicked.connect(lambda: self.view.frame())
-        self.help_btn.clicked.connect(lambda: self._message(SHORTCUTS.replace("\n", "   ·   ")))
+        self.help_btn.clicked.connect(self.show_help)
         return bar
 
     def _build_status_bar(self) -> QWidget:
@@ -282,6 +285,10 @@ class QNodesDock(QDockWidget):
         row.addWidget(self.progress)
         row.addWidget(self.log_btn)
         return bar
+
+    def show_help(self, section: str = "") -> None:
+        if not open_help(section):
+            self._message("The help file is missing from the plugin folder (help/index.html).")
 
     def _set_state(self, state: str, text: str | None = None) -> None:
         color = theme.DOCK_STATE_COLORS.get(state, theme.DOCK_STATE_COLORS["idle"])

@@ -247,6 +247,26 @@ project.writeEntry("qnodes", "graph", json.dumps(legacy))
 dock.read_from_project()
 assert len(dock.tabs) == 1 and len(dock.graph.nodes) == 2
 print("graphs ok: new, rename, duplicate, switch, project save/load, delete, old projects")
+# --- the help file: present, and its colour legend matches what the editor draws ---
+import re
+
+from qnodes.ui import help as qhelp
+from qnodes.ui import theme
+
+assert os.path.exists(qhelp.HELP_FILE) and qhelp.help_url("sockets").fragment() == "sockets"
+with open(qhelp.HELP_FILE, encoding="utf-8") as f:
+    html = f.read().lower()
+colors = [c.name() for c in theme.SOCKET_COLORS.values()]
+colors += [c.name() for c in theme.STATUS_COLORS.values()] + [c.name() for _, c in theme.HEADER_COLORS]
+colors += [theme.HEADER_DEFAULT.name(), theme.HEADER_VIEWER.name(), theme.HEADER_MISSING.name()]
+colors += list(theme.DOCK_STATE_COLORS.values())
+missing_colors = sorted({c.lower() for c in colors if c.lower() not in html})
+assert not missing_colors, f"help does not show these editor colours: {missing_colors}"
+anchors = set(re.findall(r'id="([^"]+)"', html))
+broken = sorted({a for a in re.findall(r'href="#([^"]+)"', html) if "$" not in a} - anchors)
+assert not broken, f"help links to missing sections: {broken}"
+print("help ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

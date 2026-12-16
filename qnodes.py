@@ -24,6 +24,7 @@ class QNodes:
         self.dock = None
         self.registry = None
         self.translator = None
+        self.help_action = None
 
         locale = (QgsSettings().value("locale/userLocale", QLocale().name()) or "")[0:2]
         locale_path = os.path.join(self.plugin_dir, "i18n", f"{locale}.qm")
@@ -45,6 +46,13 @@ class QNodes:
         self.action.triggered.connect(self.toggle_dock)
         self.iface.addPluginToMenu(MENU, self.action)
         self.iface.addToolBarIcon(self.action)
+        self.help_action = QAction(
+            QgsApplication.getThemeIcon("/mActionHelpContents.svg"),
+            self.tr("QNodes Help"),
+            self.iface.mainWindow(),
+        )
+        self.help_action.triggered.connect(self.show_help)
+        self.iface.addPluginToMenu(MENU, self.help_action)
 
     def unload(self) -> None:
         if self.dock is not None:
@@ -55,6 +63,9 @@ class QNodes:
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None
+        if self.help_action is not None:
+            self.iface.removePluginMenu(MENU, self.help_action)
+            self.help_action = None
         if self.action is not None:
             self.iface.removePluginMenu(MENU, self.action)
             self.iface.removeToolBarIcon(self.action)
@@ -78,6 +89,11 @@ class QNodes:
         project.writeProject.connect(self.dock.write_to_project)
         project.readProject.connect(self.dock.read_from_project)
         self.dock.read_from_project()
+
+    def show_help(self) -> None:
+        from .ui.help import open_help
+
+        open_help()
 
     def toggle_dock(self, checked: bool) -> None:
         self._ensure_dock()

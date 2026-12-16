@@ -9,6 +9,7 @@ from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QMenu
 
 from . import theme
+from .help import open_help
 from .items import NodeItem, SocketItem
 from .scene import GraphScene
 from .search import NodeSearch
@@ -24,6 +25,7 @@ Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
+F1                              help (symbols, shortcuts, everything)
 Ctrl+Z · Ctrl+Shift+Z           undo · redo
 Middle-drag / Alt+drag · wheel  pan · zoom"""
 
@@ -239,6 +241,7 @@ class GraphView(QGraphicsView):
         menu.addAction("Paste\tCtrl+V", lambda: self.gscene.paste(scene_pos))
         menu.addSeparator()
         menu.addAction("Frame all\tHome", self.frame)
+        menu.addAction("Help\tF1", open_help)
         menu.exec(event.globalPos())
 
     # ---- keyboard --------------------------------------------------------------------
@@ -274,6 +277,8 @@ class GraphView(QGraphicsView):
             s.toggle_collapsed()
         elif key == Qt.Key.Key_Home:
             self.frame()
+        elif key == Qt.Key.Key_F1:
+            open_help()
         elif key == Qt.Key.Key_F and not ctrl:
             self.frame(only_selected=True)
         else:

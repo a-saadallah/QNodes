@@ -7,4 +7,3 @@ venv/
 dist/
 *.zip
 .DS_Store
-help/build/

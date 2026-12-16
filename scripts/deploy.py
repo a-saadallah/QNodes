@@ -32,7 +32,6 @@ NOT_IN_ZIP = {
     "venv",
     "dist",
     "docs",
-    "help",
     "scripts",
     "tests",
     "tests_qgis",
