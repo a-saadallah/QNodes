@@ -46,7 +46,9 @@ Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile
 
 | Action | How |
 |---|---|
-| Add a node | **Shift+A**, **Tab**, double-click the canvas, or **+ Add node** |
+| Several graphs | Tabs above the editor: **+** adds one, double-click renames, drag to reorder, right-click or *Graphs* to duplicate, delete, import or export (`.qgn`). All graphs are saved in the QGIS project |
+| Run | **Run preview** (**Ctrl+Enter**) · **Run full** (**Ctrl+Shift+Enter**) · **Live** re-runs after every change · **Stop** |
+| Add a node | **Shift+A**, **Tab**, double-click the canvas, or **Add node** |
 | Add a layer | Drag it from the QGIS *Layers* panel onto the canvas |
 | Connect | Drag from a socket to another socket. Drag out of a connected input to detach |
 | Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit |
@@ -74,6 +76,8 @@ marks as main-thread-only (layouts, some exports, Execute SQL) start as manual n
 
 Badges: green = up to date, dark green = from cache, ▶ = manual node waiting, red = error
 (hover for the message). The orange tag shows results computed on a preview sample.
+The status bar shows what the last run did; **Log** opens the run log (it counts new errors).
+Viewer layers go to the *QNodes Preview* group, one sub-group per graph.
 
 ## Development with VS Code
 

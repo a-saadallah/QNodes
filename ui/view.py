@@ -52,6 +52,24 @@ class GraphView(QGraphicsView):
         self._cut: QGraphicsPathItem | None = None
         self.centerOn(0, 0)
 
+    def set_graph_scene(self, scene: GraphScene) -> None:
+        """Show another graph (each graph has its own scene, undo history and results)."""
+        if self._cut is not None:
+            self.gscene.removeItem(self._cut)
+            self._cut = None
+        self._pan = None
+        self.gscene = scene
+        scene.search_opener = self._open_link_search
+        self.setScene(scene)
+
+    def view_state(self) -> tuple:
+        return self.transform(), self.mapToScene(self.viewport().rect().center())
+
+    def restore_view_state(self, state: tuple) -> None:
+        transform, center = state
+        self.setTransform(transform)
+        self.centerOn(center)
+
     # ---- helpers ----------------------------------------------------------------
 
     def zoom(self) -> float:

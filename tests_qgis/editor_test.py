@@ -7,6 +7,7 @@ Set QNODES_SCREENSHOT=path.png to save a screenshot.
 """
 
 import importlib.util
+import json
 import os
 import sys
 import time
@@ -206,6 +207,46 @@ assert third.pop(spare.node.id) is None and set(third.values()) == {"cached"}, t
 fresh = dock.default_graph()
 assert sorted(n.type_id for n in fresh.nodes.values()) == ["qnodes.export", "qnodes.viewer"]
 assert fresh.output_nodes() == []
+
+# --- several graphs: new, rename, duplicate, switch, save/load with the project, delete ---
+project = QgsProject.instance()
+first_tab = dock.active
+n_first = len(first_tab.scene.graph.nodes)
+assert [t.name for t in dock.tabs] == ["Graph 1"]
+t2 = dock.new_graph()
+pump()
+assert dock.active is t2 and dock.view.scene() is t2.scene and t2.name == "Graph 2"
+assert sorted(n.type_id for n in dock.graph.nodes.values()) == ["qnodes.export", "qnodes.viewer"]
+dock.rename_graph(1, "Roads")
+dock.rename_graph(0, "roads")  # names are unique, case-insensitive
+assert [t.name for t in dock.tabs] == ["roads 2", "Roads"], [t.name for t in dock.tabs]
+top = project.layerTreeRoot().findGroup("QNodes Preview")
+assert [c.name() for c in top.children()] == ["roads 2"], "preview group follows the graph's name"
+dup = dock.duplicate_graph(0)
+assert dup.name == "roads 2 copy" and len(dup.scene.graph.nodes) == n_first and dock.active is dup
+dock.activate(0)
+pump()
+assert dock.scene is first_tab.scene and dock.view.scene() is first_tab.scene
+if os.environ.get("QNODES_SCREENSHOT"):
+    dock.grab().save(os.environ["QNODES_SCREENSHOT"].replace(".png", "_tabs.png"))
+dock.write_to_project()
+dock.read_from_project()
+pump()
+assert [t.name for t in dock.tabs] == ["roads 2", "Roads", "roads 2 copy"], [t.name for t in dock.tabs]
+assert dock.active is dock.tabs[0] and len(dock.graph.nodes) == n_first
+assert [dock.graph_bar.tabs.tabText(i) for i in range(3)] == ["roads 2", "Roads", "roads 2 copy"]
+dock.delete_graph(2, confirm=False)
+dock.delete_graph(0, confirm=False)
+assert [t.name for t in dock.tabs] == ["Roads"] and dock.active.name == "Roads"
+dock.delete_graph(0, confirm=False)  # the last graph: a fresh default one replaces it
+assert len(dock.tabs) == 1 and dock.graph_bar.count() == 1 and len(dock.graph.nodes) == 2
+# projects of older versions stored one graph under "graph"
+legacy = dock.graph.to_dict()
+project.removeEntry("qnodes", "graphs")
+project.writeEntry("qnodes", "graph", json.dumps(legacy))
+dock.read_from_project()
+assert len(dock.tabs) == 1 and len(dock.graph.nodes) == 2
+print("graphs ok: new, rename, duplicate, switch, project save/load, delete, old projects")
 dock.shutdown()
 QgsProject.instance().clear()
 

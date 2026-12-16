@@ -112,3 +112,79 @@ def ui_font(point_size: float = 8.5, bold: bool = False) -> QFont:
     f.setPointSizeF(point_size)
     f.setBold(bold)
     return f
+
+
+# ---- dock chrome (tabs, toolbar, status bar) ---------------------------------------
+# Dark like the canvas, so the editor reads as one panel in light and dark QGIS themes.
+# Scoped by object name: nothing leaks into QGIS or into dialogs opened from the dock.
+DOCK_STATE_COLORS = {
+    "idle": "#6a6a6a",
+    "running": "#4772b3",
+    "ok": "#5fa35f",
+    "warning": "#d29b3a",
+    "error": "#d05050",
+}
+
+DOCK_QSS = """
+#QNodesRoot { background: #232323; }
+#QNodesRoot QLabel { color: #b8b8b8; }
+#QNodesRoot QSplitter::handle { background: #141414; }
+
+#QNodesGraphBar { background: #1a1a1a; }
+#QNodesGraphTabs::tab {
+    background: #262626; color: #a0a0a0; border: none;
+    padding: 5px 14px; margin-right: 2px; min-width: 60px;
+    border-top-left-radius: 5px; border-top-right-radius: 5px;
+}
+#QNodesGraphTabs::tab:hover { background: #2f2f2f; color: #dddddd; }
+#QNodesGraphTabs::tab:selected {
+    background: #303030; color: #f0f0f0; border-top: 2px solid #4772b3; padding-top: 3px;
+}
+#QNodesGraphTabs QToolButton { background: #262626; border: none; color: #cccccc; }
+#QNodesTabAdd, #QNodesGraphMenu {
+    color: #c8c8c8; border: none; border-radius: 4px; padding: 3px 8px; font-weight: bold;
+}
+#QNodesTabAdd:hover, #QNodesGraphMenu:hover { background: #333333; }
+#QNodesGraphMenu::menu-indicator { image: none; width: 0; }
+
+#QNodesToolbar { background: #303030; border-bottom: 1px solid #1a1a1a; }
+#QNodesToolbar QToolButton {
+    color: #e0e0e0; background: #3d3d3d; border: 1px solid #2a2a2a;
+    border-radius: 4px; padding: 3px 8px;
+}
+#QNodesToolbar QToolButton:hover { background: #4a4a4a; }
+#QNodesToolbar QToolButton:pressed { background: #2c2c2c; }
+#QNodesToolbar QToolButton:disabled { color: #6e6e6e; background: #333333; }
+#QNodesToolbar QToolButton#QNodesRunPreview { background: #3f6299; border-color: #2c4670; }
+#QNodesToolbar QToolButton#QNodesRunPreview:hover { background: #4b72b0; }
+#QNodesToolbar QToolButton#QNodesLive:checked {
+    background: #2f5a35; border-color: #234428; color: #ffffff;
+}
+#QNodesToolbar QToolButton#QNodesStop:enabled { background: #7a3333; border-color: #552222; }
+#QNodesToolbar QToolButton#QNodesStop:enabled:hover { background: #8f3c3c; }
+#QNodesToolbar QFrame#QNodesSep { background: #444444; max-width: 1px; min-width: 1px; margin: 3px 4px; }
+#QNodesToolbar QComboBox, #QNodesToolbar QDoubleSpinBox {
+    color: #e0e0e0; background: #222222; border: 1px solid #2a2a2a;
+    border-radius: 4px; padding: 2px 6px; min-height: 20px;
+}
+#QNodesToolbar QComboBox:hover, #QNodesToolbar QDoubleSpinBox:hover { border-color: #555555; }
+#QNodesToolbar QComboBox:disabled, #QNodesToolbar QDoubleSpinBox:disabled { color: #6e6e6e; }
+#QNodesToolbar QComboBox QAbstractItemView {
+    color: #e0e0e0; background: #2a2a2a; selection-background-color: #4772b3; border: 1px solid #1a1a1a;
+}
+
+#QNodesStatusBar { background: #1f1f1f; border-top: 1px solid #141414; }
+#QNodesStatusBar QLabel { color: #a8a8a8; }
+#QNodesStatusBar QToolButton {
+    color: #b8b8b8; border: none; border-radius: 3px; padding: 1px 8px;
+}
+#QNodesStatusBar QToolButton:hover { background: #333333; }
+#QNodesStatusBar QToolButton:checked { background: #383838; color: #eeeeee; }
+#QNodesStatusBar QProgressBar { background: #2a2a2a; border: none; border-radius: 2px; }
+#QNodesStatusBar QProgressBar::chunk { background: #4772b3; border-radius: 2px; }
+
+#QNodesLog {
+    background: #181818; color: #c8c8c8; border: none; border-top: 1px solid #141414;
+    font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 9pt;
+}
+"""

@@ -53,6 +53,7 @@ class GraphTask(QgsTask):
         self.targets = targets
         self.unchanged = unchanged or {}
         self.scope_all = False  # True: the run covers every output of the graph
+        self.tab = None  # the dock's GraphTab this run belongs to
         self.resources = resources or {}  # prepared in the main thread (runtime.prepare_resources)
         self.results = {}
         self.seconds = 0.0
