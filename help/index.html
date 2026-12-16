@@ -290,6 +290,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><th style="width:80px">Colour</th><th>Category</th></tr>
   <tr><td><span class="swatch" style="background:#83314a"></span></td><td><b>Input</b>: layers and values (Vector Layer, Number, String, …) <span class="hex">#83314a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a3a"></span></td><td><b>Output</b>: Export <span class="hex">#5a3a3a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#7a3a6a"></span></td><td><b>Style</b>: Style and Labels nodes, see <a href="#styling">Styles &amp; labels</a> <span class="hex">#7a3a6a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4a4a4a"></span></td><td><b>Viewer</b> <span class="hex">#4a4a4a</span></td></tr>
   <tr><td><span class="swatch" style="background:#1f6658"></span></td><td><b>Processing</b>: QGIS native algorithms <span class="hex">#1f6658</span></td></tr>
   <tr><td><span class="swatch" style="background:#6b4a1d"></span></td><td><b>Processing / GDAL</b> and <b>Remote Sensing</b> <span class="hex">#6b4a1d</span></td></tr>
@@ -451,9 +452,9 @@ connected. QNodes runs them and everything they need, and nothing else.</p>
   <tr><td><b>Viewer</b></td><td>Shows its input on the map, in the layer group <i>QNodes Preview › graph name</i>. Preview layers are
     named after the Viewer and carry the sample label, e.g. <code>Viewer [PREVIEW 10%]</code>. Deleting or disconnecting the Viewer
     removes its layer. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click any node to show it in the Viewer (repeat to cycle through its outputs).
-    You can have several Viewers.</td></tr>
+    You can have several Viewers. Your own styling of a preview layer is kept when it is recalculated (see <a href="#styling">Styles &amp; labels</a>).</td></tr>
   <tr><td><b>Export</b></td><td>Writes its input to a file (vector: any OGR format by extension, e.g. <code>.gpkg</code>, <code>.shp</code>;
-    raster: e.g. <code>.tif</code>). It only runs with <b>Run full</b>, so preview data is never written to disk.</td></tr>
+    raster: e.g. <code>.tif</code>). It only runs with <b>Run full</b>, so preview data is never written to disk. The look set by Style and Labels nodes is saved with the file.</td></tr>
 </table>
 <div class="warn"><b>Your data is safe</b> QNodes never edits your layers or project. Every node writes new, temporary results;
 only Export writes files, and only where you tell it to.</div>
@@ -480,8 +481,46 @@ the graph (the layer input nodes), so every node downstream works on less data. 
 </section>
 
 <!-- ======================================================================= -->
+<section id="styling" data-title="Styles &amp; labels">
+<h2><span class="n">9</span>Styles &amp; labels</h2>
+<p>How results look on the map and in exported files is part of the graph too. Two nodes (category <b>Style</b>) set it, and
+neither changes the data: a style change only updates the map, it never recomputes anything before it.</p>
+<div class="grid">
+  <div class="card"><b>Style</b><br>Symbology: single symbol, categorized, graduated, rule-based, heatmap, raster colour ramps,
+    hillshade, … Click <b>Edit style…</b> on the node (or double-click the node) to open QGIS's own <i>Symbology</i> dialog.</div>
+  <div class="card"><b>Labels</b><br>Text from a field or expression, font, buffer, placement, scale range, rule-based labels.
+    Click <b>Edit labels…</b> (or double-click the node) to open QGIS's <i>Labels</i> dialog.</div>
+</div>
+<p>Typical chain: <code>… → Style → Labels → Viewer</code> and <code>… → Style → Labels → Export</code>.</p>
+<ul>
+  <li><b>The dialog works on the data that arrives at the node.</b> If a Viewer after the node has a preview on the map, its data is used,
+    so <i>Classify</i> finds the real values of the preview. Otherwise QNodes runs a short preview first; click again when it is done.
+    For classes over all data, run a full run and classify again, or add the missing classes in the dialog.</li>
+  <li>The node face shows a short summary, e.g. <code>Categorized: landuse</code>. Every edit is one undo step (<kbd>Ctrl</kbd>+<kbd>Z</kbd>).</li>
+  <li><b>Style file</b> (under <i>Advanced</i> on the Style node): a <code>.qml</code> or <code>.sld</code> file is used instead of the
+    edited style and read again on every run. Good for a shared house style.</li>
+  <li>To start from an existing look, use <i>Style › Load Style…</i> at the bottom of the dialog (any <code>.qml</code>/<code>.sld</code>
+    or a style saved in a database).</li>
+  <li>The Style node only stores labels if you change them in its dialog; normally the Labels node owns the labels.</li>
+</ul>
+<h3>Your own styling of preview layers</h3>
+<p>You can also style a preview layer directly in QGIS (Layer Styling panel or layer properties). QNodes keeps that look, its place
+in the Layers panel and whether it is shown when the result is recalculated. What a Style or Labels node sets always wins; when you
+remove a Style node, its look goes away. If the data changes kind (e.g. points become polygons after a buffer), the preview starts
+with a default style.</p>
+<h3>Styles in exported files</h3>
+<p>The Export node saves the style together with the data (option <b>Save style</b>, on by default, under <i>Advanced</i>):</p>
+<ul>
+  <li><b>GeoPackage</b>: as the layer's default style inside the file.</li>
+  <li><b>Other formats</b> (Shapefile, GeoJSON, GeoTIFF, …): as a <code>.qml</code> file next to it, e.g. <code>roads.qml</code> beside
+    <code>roads.shp</code>. QGIS loads it automatically.</li>
+</ul>
+<p>So opening an exported file in QGIS, or sending it to a colleague, shows it styled. Without a Style or Labels node nothing extra is written.</p>
+</section>
+
+<!-- ======================================================================= -->
 <section id="graphs" data-title="Graphs">
-<h2><span class="n">9</span>Graphs</h2>
+<h2><span class="n">10</span>Graphs</h2>
 <p>A project can hold any number of graphs, one per tab.</p>
 <table>
   <tr><th style="width:190px">To…</th><th>Do this</th></tr>
@@ -503,7 +542,7 @@ the graph (the layer input nodes), so every node downstream works on less data. 
 
 <!-- ======================================================================= -->
 <section id="keys" data-title="Keyboard & mouse">
-<h2><span class="n">10</span>Keyboard &amp; mouse</h2>
+<h2><span class="n">11</span>Keyboard &amp; mouse</h2>
 <h3>Building</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node (type to search)</td></tr>
@@ -546,7 +585,7 @@ the graph (the layer input nodes), so every node downstream works on less data. 
 
 <!-- ======================================================================= -->
 <section id="external" data-title="External tools">
-<h2><span class="n">11</span>External tools</h2>
+<h2><span class="n">12</span>External tools</h2>
 <p>Command-line programs (CloudCompare, SNAP, WhiteboxTools, PDAL, your own scripts, …) become nodes through <b>node packs</b>:
 small YAML files that describe the tool's inputs, outputs and command line. No programming needed.</p>
 <ul>
@@ -567,7 +606,7 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Troubleshooting">
-<h2><span class="n">12</span>Troubleshooting</h2>
+<h2><span class="n">13</span>Troubleshooting</h2>
 <h3>Nothing happens when I press Run</h3>
 <p>Only nodes connected to a <b>Viewer</b> or <b>Export</b> run. The status bar says "Nothing to run" in that case. Connect your last node
 to the Viewer, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click it.</p>
@@ -592,7 +631,7 @@ Statistics, counts and anything that depends on neighbours can differ. Use Run f
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossary">
-<h2><span class="n">13</span>Glossary</h2>
+<h2><span class="n">14</span>Glossary</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>A workflow: nodes and the links between them. A project can have several.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>One step: a layer, a value, a tool, a Viewer or an Export.</td></tr>

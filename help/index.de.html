@@ -294,6 +294,7 @@ keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf
   <tr><th style="width:80px">Farbe</th><th>Kategorie</th></tr>
   <tr><td><span class="swatch" style="background:#83314a"></span></td><td><b>Input</b>: Layer und Werte (Vector Layer, Number, String, …) <span class="hex">#83314a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a3a"></span></td><td><b>Output</b>: Export <span class="hex">#5a3a3a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#7a3a6a"></span></td><td><b>Style</b>: Style- und Labels-Nodes, siehe <a href="#styling">Stile &amp; Beschriftungen</a> <span class="hex">#7a3a6a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4a4a4a"></span></td><td><b>Viewer</b> <span class="hex">#4a4a4a</span></td></tr>
   <tr><td><span class="swatch" style="background:#1f6658"></span></td><td><b>Processing</b>: native QGIS-Algorithmen <span class="hex">#1f6658</span></td></tr>
   <tr><td><span class="swatch" style="background:#6b4a1d"></span></td><td><b>Processing / GDAL</b> und <b>Remote Sensing</b> (Fernerkundung) <span class="hex">#6b4a1d</span></td></tr>
@@ -455,9 +456,9 @@ ist. QNodes rechnet diese und alles, was sie brauchen, und sonst nichts.</p>
   <tr><td><b>Viewer</b></td><td>Zeigt seine Eingabe auf der Karte, in der Layergruppe <i>QNodes Preview › Graphname</i>. Vorschaulayer sind
     nach dem Viewer benannt und tragen das Stichproben-Etikett, z. B. <code>Viewer [PREVIEW 10%]</code>. Löschen oder Trennen des Viewers
     entfernt seinen Layer. <kbd>Strg</kbd>+<kbd>Shift</kbd>+Klick auf einen beliebigen Node zeigt ihn im Viewer (wiederholen schaltet durch seine Ausgänge).
-    Ihr könnt mehrere Viewer haben.</td></tr>
+    Ihr könnt mehrere Viewer haben. Eure eigene Gestaltung eines Vorschaulayers bleibt beim Neurechnen erhalten (siehe <a href="#styling">Stile &amp; Beschriftungen</a>).</td></tr>
   <tr><td><b>Export</b></td><td>Schreibt seine Eingabe in eine Datei (Vektor: jedes OGR-Format nach Endung, z. B. <code>.gpkg</code>, <code>.shp</code>;
-    Raster: z. B. <code>.tif</code>). Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden.</td></tr>
+    Raster: z. B. <code>.tif</code>). Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden. Das Aussehen aus Style- und Labels-Nodes wird mit der Datei gespeichert.</td></tr>
 </table>
 <div class="warn"><b>Eure Daten sind sicher</b> QNodes bearbeitet nie eure Layer oder euer Projekt. Jeder Node schreibt neue, temporäre Ergebnisse;
 nur der Export schreibt Dateien, und nur dorthin, wo ihr es festlegt.</div>
@@ -485,8 +486,46 @@ ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
 </section>
 
 <!-- ======================================================================= -->
+<section id="styling" data-title="Stile &amp; Beschriftungen">
+<h2><span class="n">9</span>Stile &amp; Beschriftungen</h2>
+<p>Wie Ergebnisse auf der Karte und in exportierten Dateien aussehen, gehört ebenfalls zum Graphen. Zwei Nodes (Kategorie <b>Style</b>)
+legen es fest, und keiner verändert die Daten: Eine Stiländerung aktualisiert nur die Karte und rechnet nichts davor neu.</p>
+<div class="grid">
+  <div class="card"><b>Style</b><br>Symbolisierung: Einzelsymbol, kategorisiert, abgestuft, regelbasiert, Hitzekarte, Farbverläufe für Raster,
+    Schummerung, … Klickt am Node auf <b>Edit style…</b> (oder Doppelklick auf den Node), um den QGIS-eigenen Dialog <i>Symbolisierung</i> zu öffnen.</div>
+  <div class="card"><b>Labels</b><br>Beschriftung aus einem Feld oder Ausdruck, Schrift, Puffer, Platzierung, Maßstabsbereich, regelbasierte
+    Beschriftung. Klickt auf <b>Edit labels…</b> (oder Doppelklick auf den Node), um den QGIS-Dialog <i>Beschriftungen</i> zu öffnen.</div>
+</div>
+<p>Typische Kette: <code>… → Style → Labels → Viewer</code> und <code>… → Style → Labels → Export</code>.</p>
+<ul>
+  <li><b>Der Dialog arbeitet mit den Daten, die am Node ankommen.</b> Hat ein Viewer nach dem Node eine Vorschau auf der Karte, werden deren
+    Daten genutzt, sodass <i>Klassifizieren</i> die echten Werte der Vorschau findet. Sonst rechnet QNodes zuerst eine kurze Vorschau; klickt erneut,
+    wenn sie fertig ist. Für Klassen über alle Daten: einen vollen Lauf rechnen und erneut klassifizieren, oder fehlende Klassen im Dialog ergänzen.</li>
+  <li>Der Node zeigt eine kurze Zusammenfassung, z. B. <code>Categorized: landnutzung</code>. Jede Änderung ist ein Rückgängig-Schritt (<kbd>Strg</kbd>+<kbd>Z</kbd>).</li>
+  <li><b>Style file</b> (unter <i>Advanced</i> am Style-Node): Eine <code>.qml</code>- oder <code>.sld</code>-Datei wird statt des bearbeiteten Stils
+    verwendet und bei jedem Lauf neu gelesen. Gut für einen gemeinsamen Hausstil.</li>
+  <li>Um von einem vorhandenen Aussehen auszugehen, nutzt <i>Stil › Stil laden…</i> unten im Dialog (jede <code>.qml</code>/<code>.sld</code>
+    oder ein in einer Datenbank gespeicherter Stil).</li>
+  <li>Der Style-Node speichert Beschriftungen nur, wenn ihr sie in seinem Dialog ändert; normalerweise gehören die Beschriftungen dem Labels-Node.</li>
+</ul>
+<h3>Eigene Gestaltung von Vorschaulayern</h3>
+<p>Ihr könnt einen Vorschaulayer auch direkt in QGIS gestalten (Bedienfeld Layergestaltung oder Layereigenschaften). QNodes behält dieses
+Aussehen, seinen Platz im Layer-Bedienfeld und ob er sichtbar ist, wenn das Ergebnis neu gerechnet wird. Was ein Style- oder Labels-Node
+festlegt, hat immer Vorrang; entfernt ihr einen Style-Node, verschwindet sein Aussehen. Ändert sich die Art der Daten (z. B. werden aus Punkten
+nach einem Puffer Polygone), beginnt die Vorschau mit einem Standardstil.</p>
+<h3>Stile in exportierten Dateien</h3>
+<p>Der Export-Node speichert den Stil zusammen mit den Daten (Option <b>Save style</b>, standardmäßig an, unter <i>Advanced</i>):</p>
+<ul>
+  <li><b>GeoPackage</b>: als Standardstil des Layers in der Datei.</li>
+  <li><b>Andere Formate</b> (Shapefile, GeoJSON, GeoTIFF, …): als <code>.qml</code>-Datei daneben, z. B. <code>strassen.qml</code> neben
+    <code>strassen.shp</code>. QGIS lädt sie automatisch.</li>
+</ul>
+<p>Öffnet ihr eine exportierte Datei in QGIS oder schickt sie an Kolleg:innen, erscheint sie also gestaltet. Ohne Style- oder Labels-Node wird nichts zusätzlich geschrieben.</p>
+</section>
+
+<!-- ======================================================================= -->
 <section id="graphs" data-title="Graphen">
-<h2><span class="n">9</span>Graphen</h2>
+<h2><span class="n">10</span>Graphen</h2>
 <p>Ein Projekt kann beliebig viele Graphen enthalten, einen pro Tab.</p>
 <table>
   <tr><th style="width:190px">Um…</th><th>So geht's</th></tr>
@@ -508,7 +547,7 @@ ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
 
 <!-- ======================================================================= -->
 <section id="keys" data-title="Tastatur &amp; Maus">
-<h2><span class="n">10</span>Tastatur &amp; Maus</h2>
+<h2><span class="n">11</span>Tastatur &amp; Maus</h2>
 <h3>Aufbauen</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · Doppelklick auf die Arbeitsfläche</td><td>Node hinzufügen (tippen zum Suchen)</td></tr>
@@ -551,7 +590,7 @@ ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
 
 <!-- ======================================================================= -->
 <section id="external" data-title="Externe Programme">
-<h2><span class="n">11</span>Externe Programme</h2>
+<h2><span class="n">12</span>Externe Programme</h2>
 <p>Kommandozeilen-Programme (CloudCompare, SNAP, WhiteboxTools, PDAL, eigene Skripte, …) werden über <b>Node-Packs</b> zu Nodes:
 kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms beschreiben. Programmieren ist nicht nötig.</p>
 <ul>
@@ -572,7 +611,7 @@ kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms bes
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Fehlerbehebung">
-<h2><span class="n">12</span>Fehlerbehebung</h2>
+<h2><span class="n">13</span>Fehlerbehebung</h2>
 <h3>Beim Drücken von Run passiert nichts</h3>
 <p>Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Die Statusleiste zeigt dann „Nothing to run“. Verbindet euren
 letzten Node mit dem Viewer oder klickt ihn mit <kbd>Strg</kbd>+<kbd>Shift</kbd> an.</p>
@@ -598,7 +637,7 @@ einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhän
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossar">
-<h2><span class="n">13</span>Glossar</h2>
+<h2><span class="n">14</span>Glossar</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>Ein Arbeitsablauf: Nodes und die Verbindungen zwischen ihnen. Ein Projekt kann mehrere haben.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>Ein Schritt: ein Layer, ein Wert, ein Werkzeug, ein Viewer oder ein Export.</td></tr>

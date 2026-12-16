@@ -24,7 +24,7 @@ from .. import compat
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, resolve_region
 from ..core.sockets import SocketDef, SocketType
-from . import runtime
+from . import runtime, styling
 
 T = SocketType
 VIEWER_TYPE_ID = "qnodes.viewer"
@@ -209,12 +209,15 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(layer, (QgsRasterLayer, QgsVectorLayer)):
         raise TypeError(f"cannot export {type(layer).__name__}")
     if not _plain_file(path):
-        return {"path": _write(layer, path, ctx)}  # databases write their own transactions
+        written = _write(layer, path, ctx)  # databases write their own transactions
+        return {"path": written}
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(prefix=".qnodes-export-", dir=folder)
     try:
         written = _write(layer, os.path.join(stage, os.path.basename(path)), ctx)
+        if inp.get("style", True) and not ctx.is_canceled():
+            styling.write_style(layer, written)  # inside a GeoPackage, else a .qml beside the file
         if ctx.is_canceled():
             raise RuntimeError("canceled before the file was complete; the destination was not changed")
         final = os.path.join(folder, os.path.basename(written))
@@ -246,7 +249,11 @@ def _view(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
             except ValueError:
                 continue
     if isinstance(layer, QgsMapLayer):
-        copy = runtime.copy_layer(runtime.adopt(layer))
+        layer = runtime.adopt(layer)
+        try:
+            copy = styling.styled_copy(layer)  # keeps the style set by Style / Labels nodes
+        except (RuntimeError, TypeError):
+            copy = runtime.copy_layer(layer)
         if copy is not None:
             runtime.hand_to_main_thread(copy)
             return {"layer": copy}
@@ -290,7 +297,12 @@ def register(registry: NodeRegistry) -> None:
             id=EXPORT_TYPE_ID,
             label="Export",
             category="Output",
-            inputs=[SocketDef("layer", T.ANY), SocketDef("path", T.FILE, meta={"widget": "save_file"})],
+            inputs=[
+                SocketDef("layer", T.ANY),
+                SocketDef("path", T.FILE, meta={"widget": "save_file"}),
+                # The look set by Style / Labels nodes: inside a GeoPackage, else a .qml beside the file.
+                SocketDef("style", T.BOOL, label="Save style", default=True, meta={"advanced": True}),
+            ],
             outputs=[SocketDef("path", T.FILE)],
             compute=_export,
             default_policy=RunPolicy.MANUAL,

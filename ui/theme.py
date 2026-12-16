@@ -50,6 +50,7 @@ LINK_INVALID = QColor("#c03030")
 HEADER_COLORS: list[tuple[str, QColor]] = [
     ("Input", QColor("#83314a")),
     ("Output", QColor("#5a3a3a")),
+    ("Style", QColor("#7a3a6a")),
     ("Utilities", QColor("#3c4a5e")),
     ("Point Cloud", QColor("#33507a")),
     ("Remote Sensing", QColor("#6b4a1d")),

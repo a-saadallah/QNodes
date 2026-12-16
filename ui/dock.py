@@ -39,8 +39,9 @@ from ..core import workspace
 from ..core.engine import Engine, RunMode, Status
 from ..core.graph import Graph, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
-from ..qgis_nodes import runtime
+from ..qgis_nodes import runtime, styling
 from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
+from ..qgis_nodes.style_nodes import STYLE_TYPES
 from ..qgis_nodes.tool_settings import tool_config
 from . import theme
 from .graphbar import GraphBar, icon
@@ -380,6 +381,7 @@ class QNodesDock(QDockWidget):
         scene.qgis_iface = self.iface
         scene.set_graph(graph)
         tab = GraphTab(gid or workspace.new_id(), workspace.unique_name(name, self._names()), scene)
+        scene.preview_layer = lambda nid, t=tab: self.preview_layer_after(t, nid)
         scene.graphEdited.connect(lambda affects, t=tab: self._edited(t, affects))
         scene.runNodeRequested.connect(lambda nid, t=tab: self.run(RunMode.PREVIEW, [nid], t))
         scene.message.connect(self._message)
@@ -887,16 +889,52 @@ class QNodesDock(QDockWidget):
                 continue  # unchanged viewers come back without a layer: the old one stays
             key = (tab.id, nid)
             self.viewer_keys[key] = result.cache_key
-            old = self.viewer_layers.pop(key, None)
-            if old and project.mapLayer(old):
-                project.removeMapLayer(old)
+            group = self._preview_group(tab)
+            old_id = self.viewer_layers.pop(key, None)
+            old = project.mapLayer(old_id) if old_id else None
+            index, visible = len(group.children()), True
+            if old is not None:
+                # Same look (also what the user changed in QGIS), place and visibility as before.
+                try:
+                    styling.carry_over_style(old, layer)
+                except Exception as exc:  # a style problem must never lose the result
+                    self._log(f"[{tab.name}] could not keep the preview style: {exc}", error=True)
+                old_node = group.findLayer(old_id)
+                if old_node is not None and old_node.parent() is group:
+                    index = group.children().index(old_node)
+                    visible = old_node.itemVisibilityChecked()
             label = result.sampling_label
             layer.setName(
                 f"{node.label or 'Viewer'}{f' [{label}]' if label and label not in layer.name() else ''}"
             )
             project.addMapLayer(layer, False)
-            self._preview_group(tab).addLayer(layer)
+            group.insertLayer(index, layer).setItemVisibilityChecked(visible)
+            if old is not None:
+                project.removeMapLayer(old_id)
             self.viewer_layers[key] = layer.id()
+
+    def preview_layer_after(self, tab: GraphTab, node_id: str) -> QgsMapLayer | None:
+        """The preview layer of a Viewer fed by `node_id` through Style/Labels nodes only:
+        the same data as the node's output, as much of it as the preview shows."""
+        project = QgsProject.instance()
+        graph = tab.scene.graph
+        todo, seen = [node_id], set()
+        while todo:
+            nid = todo.pop()
+            if nid in seen:
+                continue
+            seen.add(nid)
+            for link in graph.links:
+                if link.from_node != nid or link.to_node not in graph.nodes:
+                    continue
+                target = graph.nodes[link.to_node]
+                if target.type_id == VIEWER_TYPE_ID:
+                    layer = project.mapLayer(self.viewer_layers.get((tab.id, target.id), ""))
+                    if layer is not None:
+                        return layer
+                elif target.type_id in STYLE_TYPES:
+                    todo.append(target.id)
+        return None
 
     def _shown_viewers(self, tab: GraphTab) -> dict[str, str]:
         """Viewers whose layer is still on the map: not re-run while their input is unchanged."""

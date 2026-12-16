@@ -671,7 +671,7 @@ class GraphScene(QGraphicsScene):
         ):
             path, _ = QFileDialog.getSaveFileName(None, sdef.display_name)
         else:
-            path, _ = QFileDialog.getOpenFileName(None, sdef.display_name)
+            path, _ = QFileDialog.getOpenFileName(None, sdef.display_name, "", sdef.meta.get("filter", ""))
         if path:
             self.set_value(item.node.id, sdef.name, path)
 
@@ -730,9 +730,25 @@ class GraphScene(QGraphicsScene):
                     out.append(layer)
         return out
 
+    def edit_style(self, item: NodeItem, kind: str) -> None:
+        """Style / Labels node: QGIS's style or labels dialog."""
+        from . import style_editor
+
+        try:
+            style_editor.edit(self, item, kind)
+        except Exception as exc:  # never let a dialog problem break the editor
+            self.show_message(f"Could not open the {kind} editor: {exc}")
+
     def open_parameters(self, item: NodeItem, focus: str | None = None) -> None:
         """The node's full parameter panel (QGIS Processing widgets)."""
         if item.node_type is None:
+            return
+        editor = next(
+            (s.meta["widget"] for s in item.node_type.inputs if s.meta.get("widget") in ("style", "labels")),
+            None,
+        )
+        if editor is not None:
+            self.edit_style(item, editor)
             return
         from qgis.core import QgsApplication
 
@@ -755,6 +771,8 @@ class GraphScene(QGraphicsScene):
         value = item.node.values.get(sdef.name, sdef.default)
         if alt and sdef.meta.get("dynamic"):
             pickers.edit_data_defined(self, item, sdef)
+        elif widget in ("style", "labels"):
+            self.edit_style(item, widget)
         elif widget == "processing" or isinstance(value, dict):
             self.open_parameters(item, focus=sdef.name)
         elif widget == "field":

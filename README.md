@@ -61,6 +61,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Cut links | **Ctrl + right-drag** across them |
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
 | See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |
+| Style and label results | **Style** and **Labels** nodes before the Viewer/Export: click *Edit style…* / *Edit labels…* for QGIS's own dialogs, or use a `.qml`/`.sld` file. Export saves the style (inside a GeoPackage, else a `.qml` beside the file). Your own styling of preview layers is kept between runs |
 | Run a manual node | Click its ▶ badge |
 | Duplicate · copy/paste | **Shift+D** · **Ctrl+C / Ctrl+V** |
 | Mute · collapse · delete | **M** · **H** (or the header arrow) · **X / Del** |
