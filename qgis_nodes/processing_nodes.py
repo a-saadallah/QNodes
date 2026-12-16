@@ -308,9 +308,15 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
     def compute(ctx: NodeContext, values: dict[str, Any]) -> dict[str, Any]:
         import processing  # imported late: only available once Processing is loaded
 
+        project_crs = ctx.resources.get(runtime.PROJECT_CRS_KEY)
         params = {
-            k: prepare_value(by_name[k], v) for k, v in values.items() if v is not None and k in by_name
+            k: prepare_value(by_name[k], v, project_crs)
+            for k, v in values.items()
+            if v is not None and k in by_name
         }
+        for s in inputs:  # unset CRS parameters that default to the project CRS
+            if s.name not in params and s.default == PROJECT_CRS and _valid(project_crs):
+                params[s.name] = QgsCoordinateReferenceSystem(project_crs)
         for d in destinations:
             params[d] = "TEMPORARY_OUTPUT"
         feedback = ctx.feedback or QgsProcessingFeedback()
@@ -353,11 +359,69 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
         compute=compute,
         description=alg.shortDescription() or "",
         default_policy=RunPolicy.MANUAL if _alg_flag(alg, "NoThreading") else RunPolicy.AUTO,
-        version=2,
+        version=3,  # 3: project CRS filled in (older cached results may lack a CRS)
     )
 
 
-def prepare_value(sdef: SocketDef, value: Any) -> Any:
+PROJECT_CRS = "ProjectCrs"  # Processing's default for "use the project's CRS"
+
+
+def _valid(crs) -> bool:
+    return crs is not None and crs.isValid()
+
+
+def _split_crs(text: str):
+    """ "numbers [crs]" -> ("numbers", crs or None). An unreadable CRS ("[Unknown CRS]",
+    which QGIS writes for extents without one) counts as no CRS."""
+    if "[" not in text:
+        return text, None
+    numbers, _, rest = text.partition("[")
+    crs = QgsCoordinateReferenceSystem(rest.rstrip().rstrip("]").strip())
+    return numbers.strip(), crs if crs.isValid() else None
+
+
+def _numbers(text: str, count: int) -> list[float] | None:
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) != count:
+        return None
+    try:
+        return [float(p) for p in parts]
+    except ValueError:
+        return None
+
+
+def with_project_crs(sdef: SocketDef, value: Any, project_crs) -> Any:
+    """Runs have no project (it lives in the main thread), so Processing cannot fall
+    back to the project CRS by itself: values that rely on it get it here.
+    Without this, results come out with an unknown CRS (in the right place)."""
+    if not _valid(project_crs):
+        return value
+    ptype = sdef.meta.get("processing_type")
+    if ptype == "crs" and value in (PROJECT_CRS, ""):
+        return QgsCoordinateReferenceSystem(project_crs)
+    if ptype == "extent":
+        from qgis.core import QgsRectangle, QgsReferencedRectangle
+
+        if isinstance(value, QgsReferencedRectangle):
+            return value
+        if isinstance(value, QgsRectangle):
+            return QgsReferencedRectangle(value, project_crs)
+        if isinstance(value, str):
+            text, crs = _split_crs(value)
+            n = _numbers(text, 4) if crs is None else None
+            if n is not None:  # "xmin,xmax,ymin,ymax" (Processing's order)
+                return QgsReferencedRectangle(QgsRectangle(n[0], n[2], n[1], n[3]), project_crs)
+    if ptype == "point" and isinstance(value, str):
+        text, crs = _split_crs(value)
+        n = _numbers(text, 2) if crs is None else None
+        if n is not None:
+            from qgis.core import QgsPointXY, QgsReferencedPointXY
+
+            return QgsReferencedPointXY(QgsPointXY(n[0], n[1]), project_crs)
+    return value
+
+
+def prepare_value(sdef: SocketDef, value: Any, project_crs=None) -> Any:
     """A node value (link or stored) -> what Processing expects for this parameter."""
     value = qvalues.decode(value)
     if sdef.meta.get("dynamic") and isinstance(value, str) and sdef.type != T.STRING:
@@ -371,7 +435,7 @@ def prepare_value(sdef: SocketDef, value: Any) -> Any:
             return QgsReferencedRectangle(value.extent(), value.crs())
         if sdef.type == T.CRS:
             return QgsCoordinateReferenceSystem(value.crs())
-    return value
+    return with_project_crs(sdef, value, project_crs)
 
 
 def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -> Any:

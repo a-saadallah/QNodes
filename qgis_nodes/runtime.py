@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from qgis.core import (
+    QgsCoordinateReferenceSystem,
     QgsFeatureRequest,
     QgsMapLayer,
     QgsPointCloudLayer,
@@ -34,6 +35,7 @@ from ..core.registry import NodeContext
 LAYER_KEY = "layers"
 TRANSFORM_KEY = "transform_context"
 ELLIPSOID_KEY = "ellipsoid"
+PROJECT_CRS_KEY = "project_crs"  # Processing falls back to it ("ProjectCrs", extents without a CRS)
 INPUT_TYPES = {"qnodes.vector_input", "qnodes.raster_input", "qnodes.pointcloud_input"}
 
 
@@ -80,6 +82,7 @@ def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
         LAYER_KEY: layers,
         TRANSFORM_KEY: project.transformContext(),
         ELLIPSOID_KEY: project.ellipsoid(),
+        PROJECT_CRS_KEY: QgsCoordinateReferenceSystem(project.crs()),
     }
 
 

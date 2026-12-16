@@ -262,6 +262,37 @@ if "native:rastercalc" in registry:
 else:
     print("raster calculator: not in this QGIS, skipped")
 
+# ---- 4b. results get the project CRS where Processing would use it ---------------------
+# Runs have no project, so "ProjectCrs" defaults and extents/points typed without a CRS
+# used to give results an unknown CRS (in the right place).
+from qnodes.qgis_nodes.processing_nodes import with_project_crs
+
+project = QgsProject.instance()
+saved_crs = project.crs()
+project.setCrs(QgsCoordinateReferenceSystem("EPSG:25832"))
+g = Graph(registry)
+plain = g.add_node(
+    "native:creategrid", values={"EXTENT": "587000,587100,5511300,5511400", "HSPACING": 50, "VSPACING": 50}
+)
+unknown = g.add_node(
+    "native:creategrid",
+    values={"EXTENT": "587000,587100,5511300,5511400 [Unknown CRS]", "HSPACING": 50, "VSPACING": 50},
+)
+chosen = g.add_node(
+    "native:creategrid",
+    values={"EXTENT": "8,9,49,50 [EPSG:4326]", "HSPACING": 0.5, "VSPACING": 0.5, "CRS": "EPSG:4326"},
+)
+r = run(g)
+for node, expected in ((plain, "EPSG:25832"), (unknown, "EPSG:25832"), (chosen, "EPSG:4326")):
+    got = r[node.id].outputs["OUTPUT"].crs().authid()
+    check(got == expected, (node.values, got))
+pt_sdef = next((s for t in registry for s in t.inputs if s.meta.get("processing_type") == "point"), None)
+if pt_sdef is not None:
+    p25832 = with_project_crs(pt_sdef, "587000,5511300", project.crs())
+    check(p25832.crs().authid() == "EPSG:25832" and p25832.x() == 587000, p25832)
+project.setCrs(saved_crs)
+print("project CRS ok: ProjectCrs defaults, extents and points without a CRS")
+
 # ---- 5. main-thread algorithm from a background run ---------------------------------
 from qnodes.ui.dock import QNodesDock
 
