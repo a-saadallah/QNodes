@@ -167,6 +167,80 @@ def pick_field(scene: GraphScene, item: NodeItem, sdef: SocketDef, screen_pos) -
     _menu_or_list(scene, item, sdef, screen_pos, options, f"{sdef.display_name} — fields of {layer.name()}")
 
 
+# Field types (QVariant / QMetaType ids, the same in Qt5 and Qt6) -> words in the
+# "Result field type" options of the field calculators.
+_TYPE_WORDS = {
+    6: ("decimal", "float", "double"),
+    2: ("integer",),
+    3: ("integer",),
+    4: ("integer",),
+    5: ("integer",),
+    10: ("text", "string"),
+    14: ("date",),
+    15: ("time",),
+    16: ("date & time", "datetime", "date and time"),
+    1: ("boolean",),
+}
+
+
+def field_type_choice(choices: list, field) -> int | None:
+    """Index of the result-type option that matches an existing field (None: no match)."""
+    kind = field.type()
+    words = _TYPE_WORDS.get(int(getattr(kind, "value", kind)))
+    if not words:
+        return None
+    for i, text in enumerate(choices):
+        t = str(text).lower()
+        if "list" in t or not any(t.startswith(w) for w in words):
+            continue
+        if words == ("date",) and "time" in t or words == ("time",) and "date" in t:
+            continue
+        if words[0] == "integer" and "64" in t and int(getattr(kind, "value", kind)) in (2, 3):
+            continue  # 32-bit fields: prefer the 32-bit option
+        return i
+    return None
+
+
+def pick_field_name(scene: GraphScene, item: NodeItem, sdef: SocketDef, screen_pos) -> None:
+    """Field to write: an existing field of the input (updates it; its type, length and
+    precision are taken over) or a new name typed in."""
+    layer = _parent_layer(scene, item, sdef)
+    if not isinstance(layer, QgsVectorLayer):
+        _no_layer_message(scene, item, sdef, "fields")
+        item.open_editor_for(sdef.name)  # a new name can always be typed
+        return
+    current = item.node.values.get(sdef.name)
+    menu = QMenu()
+    header = menu.addAction(f"Update a field of {layer.name()}")
+    header.setEnabled(False)
+    for f in layer.fields():
+        act = menu.addAction(f"{f.name()}    ({f.typeName()})")
+        act.setCheckable(True)
+        act.setChecked(f.name() == current)
+        act.setData(f.name())
+    menu.addSeparator()
+    new = menu.addAction("New field…")
+    chosen = menu.exec(screen_pos)
+    if chosen is None:
+        return
+    if chosen is new:
+        item.open_editor_for(sdef.name)
+        return
+    field = layer.fields().field(chosen.data())
+    values = {sdef.name: field.name()}
+    type_param = sdef.meta.get("type_param")
+    type_def = next((s for s in item.node_type.inputs if s.name == type_param), None) if type_param else None
+    if type_def is not None and type_def.meta.get("choices"):
+        index = field_type_choice(type_def.meta["choices"], field)
+        if index is not None:
+            values[type_param] = index
+            if field.length() > 0:
+                values["FIELD_LENGTH"] = field.length()
+            values["FIELD_PRECISION"] = max(field.precision(), 0)
+    values = {k: v for k, v in values.items() if any(s.name == k for s in item.node_type.inputs)}
+    scene.set_values(item.node.id, values, "Choose field")
+
+
 def pick_band(scene: GraphScene, item: NodeItem, sdef: SocketDef, screen_pos) -> None:
     layer = _parent_layer(scene, item, sdef)
     if not isinstance(layer, QgsRasterLayer):

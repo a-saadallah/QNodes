@@ -777,6 +777,8 @@ class GraphScene(QGraphicsScene):
             self.open_parameters(item, focus=sdef.name)
         elif widget == "field":
             pickers.pick_field(self, item, sdef, screen_pos)
+        elif widget == "field_name":
+            pickers.pick_field_name(self, item, sdef, screen_pos)
         elif widget == "band":
             pickers.pick_band(self, item, sdef, screen_pos)
         elif widget == "expression":

@@ -424,6 +424,81 @@ if "qgis:idwinterpolation" in registry:
     check(not params_dialog._ALIVE, "algorithm released after the dialog is gone")
     print("IDW extent from layer ok")
 
+# --- field calculator: "Field name" lists the input's fields, and takes over their type ---
+if "native:fieldcalculator" in registry:
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QPointF
+
+    from qnodes.ui import pickers
+
+    fc_type = registry.get("native:fieldcalculator")
+    name_def = fc_type.input("FIELD_NAME")
+    check(
+        name_def.meta.get("widget") == "field_name" and name_def.meta.get("parent") == "INPUT",
+        "field name picker",
+    )
+    choices = fc_type.input("FIELD_TYPE").meta["choices"]
+
+    def qfield(kind):
+        f = QgsField("f")
+        f.setType(kind)
+        return f
+
+    from qgis.PyQt.QtCore import QVariant
+
+    expect = {
+        QVariant.Double: "decimal",
+        QVariant.Int: "integer",
+        QVariant.String: "text",
+        QVariant.Date: "date",
+    }
+    for kind, word in expect.items():
+        i = pickers.field_type_choice(choices, qfield(kind))
+        check(i is not None and str(choices[i]).lower().startswith(word), f"type {word}: {i}")
+    i = pickers.field_type_choice(choices, qfield(QVariant.DateTime))
+    check(
+        i is not None and "time" in str(choices[i]).lower() and "date" in str(choices[i]).lower(),
+        "date & time",
+    )
+
+    calc_src = QgsVectorLayer(
+        "Point?crs=EPSG:25832&field=name:string(30)&field=height:double(10,2)", "Calc", "memory"
+    )
+    QgsProject.instance().addMapLayer(calc_src)
+    calc_tab = dock.new_graph()
+    vin = dock.scene.add_node("qnodes.vector_input", QPointF(0, 0), {"layer": calc_src.id()})
+    calc = dock.scene.add_node("native:fieldcalculator", QPointF(300, 0))
+    dock.scene.graph.connect(vin.node.id, "layer", calc.node.id, "INPUT")
+    picked = {"name": "height"}
+
+    class FakeMenu(pickers.QMenu):
+        def exec(self, *args):
+            listed = [a.data() for a in self.actions() if a.data()]
+            picked["listed"] = listed
+            return next(a for a in self.actions() if a.data() == picked["name"])
+
+    real_menu, pickers.QMenu = pickers.QMenu, FakeMenu
+    try:
+        pickers.pick_field_name(dock.scene, calc, name_def, None)
+    finally:
+        pickers.QMenu = real_menu
+    values = dock.scene.graph.nodes[calc.node.id].values
+    print(
+        "field name picker:",
+        picked["listed"],
+        {k: values.get(k) for k in ("FIELD_NAME", "FIELD_TYPE", "FIELD_LENGTH", "FIELD_PRECISION")},
+    )
+    check(picked["listed"] == ["name", "height"], "lists the fields of the input")
+    check(
+        values["FIELD_NAME"] == "height" and str(choices[values["FIELD_TYPE"]]).lower().startswith("decimal"),
+        "type taken over",
+    )
+    check(values["FIELD_LENGTH"] == 10 and values["FIELD_PRECISION"] == 2, "length and precision taken over")
+    dock.scene.undo_stack.undo()
+    check(dock.scene.graph.nodes[calc.node.id].values.get("FIELD_NAME") in (None, ""), "one undo step")
+    dock.delete_graph(dock.tabs.index(calc_tab), confirm=False)
+    print("field calculator field name ok")
+
 # Layers must be freed before QGIS shuts down.
 for _name in ("dlg", "w", "ups", "layer", "merged", "c", "gl", "rf", "ag", "out", "r"):
     globals().pop(_name, None)

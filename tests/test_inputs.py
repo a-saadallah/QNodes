@@ -60,7 +60,7 @@ def test_empty_required_multi_input_is_missing(reg):
     g = Graph(reg)
     m = g.add_node("test.merge")
     res = Engine(reg).evaluate(g, mode=RunMode.FULL)
-    assert res[m.id].status == Status.ERROR and "parts" in res[m.id].error
+    assert res[m.id].status == Status.ERROR and "parts" in res[m.id].error.lower()
 
 
 def test_single_input_replaces_link(reg):

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 T = SocketType
 DATA_TYPES = {T.VECTOR, T.RASTER, T.POINTCLOUD, T.MESH, T.ANY}
 TEXT_TYPES = {T.STRING, T.FIELD, T.CRS, T.EXTENT, T.FILE}
-MENU_WIDGETS = {"layer", "field", "band", "extent", "point"}
+MENU_WIDGETS = {"layer", "field", "field_name", "band", "extent", "point"}
 Z_LINK, Z_NODE, Z_NODE_SELECTED, Z_DRAG = -10, 0, 1, 50
 
 

@@ -198,10 +198,12 @@ class Engine:
                 continue
 
             missing = [
-                s.name for s in node_type.inputs if not s.optional and inputs.get(s.name) in (None, [])
+                s.display_name
+                for s in node_type.inputs
+                if not s.optional and inputs.get(s.name) in (None, [], "")
             ]
             if missing:
-                results[node_id] = NodeResult(Status.ERROR, error=f"missing input(s): {', '.join(missing)}")
+                results[node_id] = NodeResult(Status.ERROR, error=f"Please set: {', '.join(missing)}")
                 continue
 
             key = hashlib.sha256(

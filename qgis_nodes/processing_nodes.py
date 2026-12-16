@@ -210,6 +210,15 @@ def _default(param) -> Any:
         return None
 
 
+# String parameters that name the field an algorithm writes, and the layer whose
+# fields can be picked there (QGIS's own field calculator offers the same choice).
+FIELD_NAME_TARGETS = {
+    ("native:fieldcalculator", "FIELD_NAME"): "INPUT",
+    ("qgis:fieldcalculator", "FIELD_NAME"): "INPUT",
+    ("qgis:advancedpythonfieldcalculator", "FIELD_NAME"): "INPUT",
+}
+
+
 def socket_for_parameter(p) -> SocketDef | None:
     """The input socket for a Processing parameter (None: hidden)."""
     if _has_flag(p, "Hidden"):
@@ -294,6 +303,10 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
             needs_project = True
         sdef = socket_for_parameter(p)
         if sdef is not None:
+            parent = FIELD_NAME_TARGETS.get((alg.id(), p.name()))
+            if parent and sdef.type == T.STRING:
+                # Name of the field to write: pick an existing field (to update it) or type a new one.
+                sdef.meta.update(widget="field_name", parent=parent, type_param="FIELD_TYPE")
             inputs.append(sdef)
 
     outputs = [
