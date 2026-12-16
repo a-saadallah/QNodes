@@ -47,7 +47,8 @@ Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile
 
 The built-in help explains every symbol, colour and shortcut: press **F1** in the editor,
 click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It opens
-[help/index.html](help/index.html) in your browser.
+[help/index.html](help/index.html) in your browser, or the German
+[help/index.de.html](help/index.de.html) when QGIS runs in German.
 
 | Action | How |
 |---|---|
@@ -134,7 +135,8 @@ core/              engine, graph, sampling, manifests (pure Python, no QGIS)
 qgis_nodes/        Processing nodes, layer inputs, viewer, export
 ui/                dock, editor, background task
 nodepacks/         bundled external tool manifests
-i18n/, help/       translations and help sources (from the Plugin Builder template)
+i18n/              translations (from the Plugin Builder template)
+help/              the help page: index.html (English), index.de.html (German)
 tests/             core tests (pytest, no QGIS needed)
 tests_qgis/        smoke and editor tests run inside QGIS Docker images in CI
 docs/              design and node pack docs

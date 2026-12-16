@@ -266,17 +266,24 @@ from qnodes.ui import help as qhelp
 from qnodes.ui import theme
 
 assert os.path.exists(qhelp.HELP_FILE) and qhelp.help_url("sockets").fragment() == "sockets"
-with open(qhelp.HELP_FILE, encoding="utf-8") as f:
-    html = f.read().lower()
+assert qhelp.help_file("de").endswith("index.de.html") and qhelp.help_file("de_AT").endswith("index.de.html")
+assert qhelp.help_file("en") == qhelp.HELP_FILE and qhelp.help_file("xx") == qhelp.HELP_FILE
 colors = [c.name() for c in theme.SOCKET_COLORS.values()]
 colors += [c.name() for c in theme.STATUS_COLORS.values()] + [c.name() for _, c in theme.HEADER_COLORS]
 colors += [theme.HEADER_DEFAULT.name(), theme.HEADER_VIEWER.name(), theme.HEADER_MISSING.name()]
 colors += list(theme.DOCK_STATE_COLORS.values())
-missing_colors = sorted({c.lower() for c in colors if c.lower() not in html})
-assert not missing_colors, f"help does not show these editor colours: {missing_colors}"
-anchors = set(re.findall(r'id="([^"]+)"', html))
-broken = sorted({a for a in re.findall(r'href="#([^"]+)"', html) if "$" not in a} - anchors)
-assert not broken, f"help links to missing sections: {broken}"
+section_ids = {}
+for path in (qhelp.HELP_FILE, qhelp.help_file("de")):
+    with open(path, encoding="utf-8") as f:
+        html = f.read().lower()
+    missing_colors = sorted({c.lower() for c in colors if c.lower() not in html})
+    assert not missing_colors, f"{path} does not show these editor colours: {missing_colors}"
+    anchors = set(re.findall(r'id="([^"]+)"', html))
+    broken = sorted({a for a in re.findall(r'href="#([^"]+)"', html) if "$" not in a} - anchors)
+    assert not broken, f"{path} links to missing sections: {broken}"
+    section_ids[path] = anchors
+# every translation has the same sections, so the editor's links (e.g. Settings › Help) work in all languages
+assert len({frozenset(a) for a in section_ids.values()}) == 1, section_ids
 print("help ok")
 
 # --- settings dialog: external tool paths (the user's real settings are restored afterwards) ---

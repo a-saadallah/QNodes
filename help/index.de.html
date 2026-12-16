@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QNodes-Hilfe</title>
+<style>
+  :root {
+    --bg: #1d1d1d; --panel: #262626; --panel2: #303030; --line: #3a3a3a;
+    --text: #e3e3e3; --dim: #a3a3a3; --accent: #4772b3; --accent2: #6d95d6;
+    --ok: #5fbf5f; --warn: #e0a030; --err: #e04545;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accent2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, kbd {
+    font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.88em;
+  }
+  code { background: #2c2c2c; padding: 1px 5px; border-radius: 4px; color: #e8c27a; }
+  kbd {
+    display: inline-block; background: #3a3a3a; color: #f0f0f0; padding: 0 6px; min-width: 1.6em;
+    text-align: center; border-radius: 4px; border: 1px solid #222; border-bottom-width: 2px;
+    line-height: 1.55; white-space: nowrap;
+  }
+
+  /* ---- layout ---- */
+  .side {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 260px; overflow-y: auto;
+    background: #181818; border-right: 1px solid #111; padding: 18px 14px 30px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; }
+  .brand svg { flex: none; }
+  .brand b { font-size: 18px; letter-spacing: 0.3px; }
+  .brand span { display: block; color: var(--dim); font-size: 12px; }
+  #search {
+    width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid #333;
+    background: #222; color: var(--text); font: inherit; font-size: 14px; outline: none;
+  }
+  #search:focus { border-color: var(--accent); }
+  .toc { list-style: none; padding: 0; margin: 14px 0 0; }
+  .toc li a {
+    display: block; padding: 5px 10px; border-radius: 5px; color: #c4c4c4; font-size: 14px;
+  }
+  .toc li a:hover { background: #262626; text-decoration: none; color: #fff; }
+  .toc li a.active { background: #2b3a52; color: #fff; }
+  .toc .num { display: inline-block; width: 22px; color: #6d6d6d; }
+  main { margin-left: 260px; padding: 36px 48px 80px; max-width: 1120px; }
+  @media (max-width: 860px) {
+    .side { position: static; width: auto; border-right: none; }
+    main { margin-left: 0; padding: 24px 18px 60px; }
+  }
+
+  /* ---- content ---- */
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .lead { color: var(--dim); font-size: 16px; margin: 0 0 26px; }
+  section { margin: 0 0 44px; }
+  section.hidden { display: none; }
+  h2 {
+    font-size: 22px; margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
+  }
+  h2 .n {
+    font-size: 13px; background: var(--accent); color: #fff; border-radius: 50%;
+    width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  h3 { font-size: 17px; margin: 26px 0 8px; color: #f2f2f2; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 6px 0 6px 22px; padding: 0; }
+  li { margin: 3px 0; }
+  .card {
+    background: var(--panel); border: 1px solid #2f2f2f; border-radius: 10px; padding: 16px 18px; margin: 12px 0;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .tip, .note, .warn {
+    border-left: 3px solid var(--accent); background: #22293a; padding: 10px 14px; border-radius: 0 8px 8px 0;
+    margin: 12px 0;
+  }
+  .warn { border-color: var(--warn); background: #33291a; }
+  .note { border-color: #777; background: #2a2a2a; }
+  .tip b:first-child, .note b:first-child, .warn b:first-child { margin-right: 4px; }
+
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th {
+    text-align: left; color: #cfcfcf; font-weight: 600; background: #2a2a2a; padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  td { padding: 8px 10px; border-bottom: 1px solid #2c2c2c; vertical-align: top; }
+  tr:hover td { background: #232323; }
+  td.sym { width: 74px; text-align: center; vertical-align: middle; }
+  td.key { white-space: nowrap; width: 1%; }
+  .swatch {
+    display: inline-block; width: 46px; height: 18px; border-radius: 4px; vertical-align: middle;
+    border: 1px solid #111;
+  }
+  .hex { color: #7d7d7d; font-family: Consolas, monospace; font-size: 12px; }
+
+  /* ---- mock UI ---- */
+  .mock { border-radius: 10px; overflow: hidden; border: 1px solid #111; margin: 14px 0; font-size: 13px; }
+  .mock .tabs { background: #1a1a1a; display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; }
+  .mock .tab { background: #262626; color: #a0a0a0; padding: 4px 14px; border-radius: 5px 5px 0 0; }
+  .mock .tab.on { background: #303030; color: #f0f0f0; box-shadow: inset 0 2px 0 var(--accent); }
+  .mock .tab.plus { background: none; font-weight: bold; color: #ccc; }
+  .mock .grow { flex: 1; }
+  .mock .gm { color: #ccc; font-weight: bold; padding: 4px 8px; }
+  .mock .bar { background: #303030; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 8px; align-items: center; }
+  .mock .b {
+    background: #3d3d3d; border: 1px solid #2a2a2a; color: #e0e0e0; border-radius: 4px; padding: 2px 9px;
+  }
+  .mock .b.run { background: #3f6299; border-color: #2c4670; }
+  .mock .b.live { background: #2f5a35; border-color: #234428; }
+  .mock .b.stop { background: #7a3333; border-color: #552222; }
+  .mock .sep { width: 1px; height: 18px; background: #474747; margin: 0 4px; }
+  .mock .in { background: #222; border: 1px solid #2a2a2a; border-radius: 4px; padding: 2px 8px; color: #ddd; }
+  .mock .canvas {
+    height: 70px; background-color: #1d1d1d; display: flex; align-items: center; justify-content: center;
+    background-image: radial-gradient(#333 1px, transparent 1px); background-size: 18px 18px; color: #666;
+  }
+  .mock .status { background: #1f1f1f; border-top: 1px solid #141414; display: flex; gap: 8px; padding: 4px 10px; align-items: center; color: #a8a8a8; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .call {
+    display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+    border-radius: 50%; background: #e0a030; color: #1d1d1d; font-size: 11px; font-weight: 700;
+    margin: 0 2px; vertical-align: 1px; flex: none;
+  }
+
+  /* node mock */
+  .node { width: 250px; border-radius: 7px; background: #303030; border: 1px solid #141414; box-shadow: 2px 3px 0 #0006; font-size: 13px; }
+  .node .hd { background: #1f6658; border-radius: 6px 6px 0 0; padding: 4px 9px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .node .hd .t { flex: 1; }
+  .node .row { position: relative; padding: 3px 12px; height: 26px; display: flex; align-items: center; }
+  .node .row.out { justify-content: flex-end; }
+  .node .row .s { position: absolute; top: 7px; }
+  .node .row.in .s { left: -7px; }
+  .node .row.out .s { right: -7px; }
+  .node .f { flex: 1; background: #545454; border-radius: 4px; padding: 0 8px; display: flex; justify-content: space-between; height: 19px; align-items: center; color: #ececec; }
+  .node .f.dd::after { content: "⌄"; margin-left: 8px; color: #ccc; }
+  .node .adv { color: #9a9a9a; padding: 3px 12px 6px; }
+  .foot { margin-top: 4px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #9a9a9a; }
+  .ptag { background: rgba(224,160,48,0.2); color: #e0a030; border-radius: 7px; padding: 0 7px; }
+  .anatomy { display: flex; gap: 34px; flex-wrap: wrap; align-items: flex-start; }
+  .anatomy ol { flex: 1; min-width: 280px; }
+  .nomatch { color: var(--dim); display: none; padding: 20px 0; }
+  footer { color: #6d6d6d; font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .brand span a.lang { color: var(--accent2); }
+</style>
+</head>
+<body>
+
+<!-- ======================================================================= -->
+<nav class="side">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <rect x="1" y="4" width="13" height="11" rx="3" fill="#83314a"/>
+      <rect x="20" y="19" width="13" height="11" rx="3" fill="#1f6658"/>
+      <path d="M14 9.5 C 20 9.5, 14 24.5, 20 24.5" stroke="#00d6a3" stroke-width="2" fill="none"/>
+      <circle cx="14" cy="9.5" r="2.6" fill="#00d6a3" stroke="#101010"/>
+      <circle cx="20" cy="24.5" r="2.6" fill="#00d6a3" stroke="#101010"/>
+    </svg>
+    <div><b>QNodes</b><span>Hilfe &amp; Referenz · <a class="lang" href="index.html">English</a></span></div>
+  </div>
+  <input id="search" type="search" placeholder="Hilfe durchsuchen…  (Taste /)" autocomplete="off">
+  <ul class="toc" id="toc"></ul>
+</nav>
+
+<main>
+<h1>QNodes-Hilfe</h1>
+<p class="lead">
+  QNodes ist ein Node-Editor für QGIS. Ihr baut einen Arbeitsablauf, indem ihr Nodes verbindet; eure Daten
+  werden dabei nie verändert. Ergebnisse aktualisieren sich während der Arbeit auf einer kleinen Stichprobe
+  der Daten und laufen auf allen Daten, sobald ihr so weit seid.
+</p>
+<p class="note"><b>Hinweis</b> Die Oberfläche von QNodes ist englisch. Schaltflächen und Menüeinträge des Plugins
+  stehen deshalb hier auf Englisch (z. B. <b>Run preview</b>). Werkzeuge der QGIS-Verarbeitung erscheinen in der
+  Sprache eures QGIS (z. B. <i>Puffer</i>).</p>
+<p class="nomatch" id="nomatch">Nichts in der Hilfe passt zu eurer Suche.</p>
+
+<!-- ======================================================================= -->
+<section id="start" data-title="Erste Schritte">
+<h2><span class="n">1</span>Erste Schritte</h2>
+<p>Öffnet den Editor über <b>Erweiterungen › QNodes › QNodes Editor</b> (oder das Symbol in der Werkzeugleiste). Ein neuer
+Graph enthält bereits einen <b>Viewer</b>- und einen <b>Export</b>-Node.</p>
+<ol>
+  <li><b>Daten hinzufügen.</b> Zieht einen Layer aus dem QGIS-Bedienfeld <i>Layer</i> auf die Arbeitsfläche. Dadurch entsteht
+    ein Layer-Eingabe-Node.</li>
+  <li><b>Werkzeug hinzufügen.</b> Drückt <kbd>Shift</kbd>+<kbd>A</kbd> (oder <kbd>Tab</kbd>, oder Doppelklick auf die
+    Arbeitsfläche) und tippt z. B. <code>puffer</code>. Jeder QGIS-Verarbeitungsalgorithmus ist ein Node.</li>
+  <li><b>Verbinden.</b> Zieht vom Ausgang des Layers (rechte Seite) zum Eingang des Werkzeugs (linke Seite).</li>
+  <li><b>Ergebnis anzeigen.</b> Verbindet den Ausgang des Werkzeugs mit dem <b>Viewer</b> oder klickt mit
+    <kbd>Strg</kbd>+<kbd>Shift</kbd> auf den Kopf des Werkzeugs. Drückt <b>Run preview</b> (<kbd>Strg</kbd>+<kbd>Enter</kbd>).
+    Das Ergebnis erscheint auf der Karte in der Gruppe <i>QNodes Preview</i>.</li>
+  <li><b>Anpassen und wiederholen.</b> Ändert einen Wert: Nur dieser Node und die nachfolgenden laufen neu. Schaltet
+    <b>Live</b> ein, um nach jeder Änderung automatisch neu zu rechnen.</li>
+  <li><b>Auf allen Daten rechnen.</b> Verbindet das Ergebnis mit dem <b>Export</b>-Node, wählt eine Datei und drückt <b>Run full</b>.</li>
+</ol>
+<div class="tip"><b>Tipp</b> Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Nodes, die zu
+keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf der Arbeitsfläche liegen lassen.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="dock" data-title="Das QNodes-Fenster">
+<h2><span class="n">2</span>Das QNodes-Fenster</h2>
+<div class="mock">
+  <div class="tabs">
+    <span class="call">1</span>
+    <span class="tab on">Hochwasser</span><span class="tab">Straßen</span><span class="tab plus">+</span>
+    <span class="grow"></span><span class="gm">Graphs ▾</span><span class="call">2</span>
+  </div>
+  <div class="bar">
+    <span class="call">3</span><span class="b">＋ Add node</span><span class="sep"></span>
+    <span class="call">4</span><span class="b run">▷ Run preview</span><span class="b">▶ Run full</span>
+    <span class="b stop">■ Stop</span><span class="sep"></span>
+    <span class="call">5</span><span class="b live">⟳ Live</span><span class="sep"></span>
+    <span class="call">6</span><span style="color:#b8b8b8">Sample</span><span class="in">Random % ▾</span><span class="in">10,0 %</span>
+    <span class="grow"></span><span class="call">7</span><span class="b">⤢</span><span class="b">⚙</span><span class="b">?</span>
+  </div>
+  <div class="canvas"><span class="call">8</span>&nbsp; die Arbeitsfläche</div>
+  <div class="status">
+    <span class="call">9</span><span class="dot" style="background:#5fa35f"></span>
+    <span>preview finished in 1.2s · 2 ran, 5 unchanged · full run ≈ 14s (estimate)</span>
+    <span class="grow" style="flex:1"></span><span class="call">10</span><span>💬 Log (2)</span>
+  </div>
+</div>
+<table>
+  <tr><th style="width:44px">#</th><th style="width:170px">Element</th><th>Funktion</th></tr>
+  <tr><td><span class="call">1</span></td><td>Graph-Tabs</td><td>Ein Tab pro Graph. Klicken zum Wechseln, Doppelklick zum Umbenennen,
+    ziehen zum Umsortieren, Rechtsklick für mehr. <b>+</b> fügt einen Graphen hinzu. Siehe <a href="#graphs">Graphen</a>.</td></tr>
+  <tr><td><span class="call">2</span></td><td>Menü <b>Graphs</b></td><td>Graphen anlegen, importieren, umbenennen, duplizieren, exportieren und löschen.</td></tr>
+  <tr><td><span class="call">3</span></td><td><b>Add node</b></td><td>Öffnet die Node-Suche (wie <kbd>Shift</kbd>+<kbd>A</kbd>).</td></tr>
+  <tr><td><span class="call">4</span></td><td><b>Run preview</b> · <b>Run full</b> · <b>Stop</b></td><td><b>Run preview</b> rechnet die Ausgaben des Graphen auf der
+    Stichprobe. <b>Run full</b> rechnet sie auf allen Daten und ist der einzige Lauf, der Exporte schreibt. <b>Stop</b> (<kbd>Esc</kbd>)
+    hält den laufenden Lauf sicher an. Siehe <a href="#stopping">Einen Lauf anhalten</a>.</td></tr>
+  <tr><td><span class="call">5</span></td><td><b>Live</b></td><td>Wenn eingeschaltet (grün), rechnet der Graph kurz nach jeder Änderung auf der Stichprobe neu.</td></tr>
+  <tr><td><span class="call">6</span></td><td><b>Sample</b></td><td>Wie die Stichprobe gezogen wird und wie groß sie ist. Siehe <a href="#sampling">Stichproben</a>.</td></tr>
+  <tr><td><span class="call">7</span></td><td>Alles zeigen · Einstellungen · Hilfe</td><td>Auf alle Nodes zoomen · wo externe Programme installiert sind
+    (siehe <a href="#external">Externe Programme</a>) · diese Hilfe öffnen (Maus darüber zeigt eine Liste der Tastenkürzel).</td></tr>
+  <tr><td><span class="call">8</span></td><td>Arbeitsfläche</td><td>Hier baut ihr den Graphen. Siehe <a href="#nodes">Nodes</a> und <a href="#keys">Tastatur &amp; Maus</a>.</td></tr>
+  <tr><td><span class="call">9</span></td><td>Statusleiste</td><td>Der Punkt zeigt den Zustand des letzten Laufs (Farben unten), danach eine Zusammenfassung: wie viele
+    Nodes gerechnet haben, wie viele aus dem Cache kamen, und eine Schätzung für einen vollen Lauf. Während eines Laufs zeigt sie den
+    aktuellen Node („Puffer (2 of 4)“), einen Fortschrittsbalken für den ganzen Lauf und die verstrichene Zeit. Die QGIS-Aufgabenverwaltung
+    zeigt denselben Fortschritt.</td></tr>
+  <tr><td><span class="call">10</span></td><td><b>Log</b></td><td>Blendet das Protokoll ein oder aus: Meldungen der Werkzeuge und alle Fehler.
+    Die Zahl zählt Fehler, die ihr noch nicht gesehen habt.</td></tr>
+</table>
+<h3>Statuspunkt</h3>
+<table>
+  <tr><th>Punkt</th><th>Bedeutung</th></tr>
+  <tr><td class="sym"><span class="dot" style="background:#6a6a6a"></span></td><td>Bereit: Es ist noch nichts gelaufen, oder es gibt nichts zu rechnen.</td></tr>
+  <tr><td class="sym"><span class="dot" style="background:#4772b3"></span></td><td>Ein Lauf ist im Gang.</td></tr>
+  <tr><td class="sym"><span class="dot" style="background:#5fa35f"></span></td><td>Der letzte Lauf ist ohne Probleme fertig geworden.</td></tr>
+  <tr><td class="sym"><span class="dot" style="background:#d29b3a"></span></td><td>Fertig, aber manche Nodes warten (manuelle Nodes oder Exporte, die auf Run full warten), oder der Lauf wurde angehalten.</td></tr>
+  <tr><td class="sym"><span class="dot" style="background:#d05050"></span></td><td>Ein oder mehrere Nodes sind fehlgeschlagen. Öffnet das <b>Log</b> oder fahrt mit der Maus über das rote Symbol am Node.</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="nodes" data-title="Nodes">
+<h2><span class="n">3</span>Nodes</h2>
+<div class="anatomy">
+  <div>
+    <div class="node">
+      <div class="hd"><span>⌄</span><span class="t">Puffer</span><svg width="14" height="14"><circle cx="7" cy="7" r="4.5" fill="#5fbf5f" stroke="#0008"/></svg></div>
+      <div class="row out">Gepuffert <svg class="s" width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/></svg></div>
+      <div class="row in"><svg class="s" width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/></svg>Eingabelayer</div>
+      <div class="row in"><svg class="s" width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="#a1a1a1" stroke="#101010" stroke-width="1.2"/></svg><span class="f"><span>Abstand</span><span>10.0</span></span></div>
+      <div class="row in"><svg class="s" width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="#5e9c63" stroke="#101010" stroke-width="1.2"/></svg><span class="f dd"><span>Abschlussstil</span><span>Rund</span></span></div>
+      <div class="row in"><svg class="s" width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="#cca6d6" stroke="#101010" stroke-width="1.2"/></svg><span style="display:inline-block;width:14px;height:14px;background:#4772b3;border-radius:3px;margin-right:8px"></span>Ergebnis auflösen</div>
+      <div class="adv">▸ Advanced (2)</div>
+    </div>
+    <div class="foot"><span class="ptag">PREVIEW 10%</span><span>21 ms</span></div>
+  </div>
+  <ol>
+    <li><b>Kopf</b>: der Name des Nodes, eingefärbt nach Kategorie (siehe unten). Klickt auf <b>⌄</b>, um den Node einzuklappen,
+      Doppelklick auf den Namen benennt ihn um. Maus darüber zeigt eine Beschreibung.</li>
+    <li><b>Statussymbol</b> (oben rechts): das Ergebnis des letzten Laufs. Siehe <a href="#status">Statussymbole</a>.</li>
+    <li><b>Ausgänge</b> (rechte Seite): was der Node erzeugt. Von hier aus zieht ihr Verbindungen.</li>
+    <li><b>Eingänge</b> (linke Seite): was der Node braucht. In einen Eingang mit Wertefeld könnt ihr tippen oder ihn mit dem
+      Ausgang eines anderen Nodes verbinden; ein verbundener Eingang zeigt kein Feld.</li>
+    <li><b>Advanced</b>: seltener gebrauchte Einstellungen, eingeklappt. Klicken zeigt sie an.</li>
+    <li><b>Fußzeile</b>: Das orange Etikett bedeutet, dass das Ergebnis auf einer Stichprobe gerechnet wurde; die Zeit ist die
+      Rechendauer des Nodes. Während ein Node läuft, zeigen ein blauer Streifen unter dem Kopf und eine Prozentzahl in der Fußzeile
+      den Fortschritt, und das Symbol wechselt, sobald er fertig ist.</li>
+    <li><b>Alle Einstellungen</b>: Doppelklick auf den Node (oder Rechtsklick › <i>Parameters…</i>) öffnet den vollständigen
+      QGIS-Verarbeitungsdialog des Nodes.</li>
+  </ol>
+</div>
+
+<h3>Farben der Kopfzeile</h3>
+<table>
+  <tr><th style="width:80px">Farbe</th><th>Kategorie</th></tr>
+  <tr><td><span class="swatch" style="background:#83314a"></span></td><td><b>Input</b>: Layer und Werte (Vector Layer, Number, String, …) <span class="hex">#83314a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#5a3a3a"></span></td><td><b>Output</b>: Export <span class="hex">#5a3a3a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#4a4a4a"></span></td><td><b>Viewer</b> <span class="hex">#4a4a4a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#1f6658"></span></td><td><b>Processing</b>: native QGIS-Algorithmen <span class="hex">#1f6658</span></td></tr>
+  <tr><td><span class="swatch" style="background:#6b4a1d"></span></td><td><b>Processing / GDAL</b> und <b>Remote Sensing</b> (Fernerkundung) <span class="hex">#6b4a1d</span></td></tr>
+  <tr><td><span class="swatch" style="background:#33507a"></span></td><td><b>Processing / PDAL</b> und <b>Point Cloud</b> (Punktwolken) <span class="hex">#33507a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: Kommandozeilen-Programme aus Node-Packs <span class="hex">#5a3a7a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: Mathematik und Hilfsmittel <span class="hex">#3c4a5e</span></td></tr>
+  <tr><td><span class="swatch" style="background:#3a3a3a"></span></td><td>Andere Kategorien <span class="hex">#3a3a3a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#7a1f1f"></span></td><td><b>Missing</b>: Der Node-Typ ist hier nicht installiert (z. B. ein Graph von einem anderen Rechner, der ein Node-Pack nutzt, das ihr nicht habt) <span class="hex">#7a1f1f</span></td></tr>
+</table>
+
+<h3>Stummgeschaltete und eingeklappte Nodes</h3>
+<ul>
+  <li><b>Stummgeschaltet</b> (<kbd>M</kbd>): Der Node wird übersprungen. Sein erster Eingang jedes Typs wird direkt an den
+    Ausgang desselben Typs weitergereicht. Der Node wird abgedunkelt mit „(muted)“ hinter dem Namen gezeichnet, seine
+    Verbindungen blass.</li>
+  <li><b>Eingeklappt</b> (<kbd>H</kbd> oder der Pfeil <b>⌄</b>): Nur der Kopf ist sichtbar. Verbindungen funktionieren weiter.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="sockets" data-title="Sockets und Verbindungen">
+<h2><span class="n">4</span>Sockets und Verbindungen</h2>
+<p>Die Punkte an den Seiten eines Nodes heißen <b>Sockets</b>. Ihre Farbe zeigt den Datentyp; verbinden lassen sich nur passende
+Sockets. Während ihr eine Verbindung zieht, werden unpassende Sockets abgedunkelt.</p>
+
+<h3>Socket-Farben</h3>
+<table>
+  <tr><th style="width:74px">Socket</th><th style="width:150px">Typ</th><th>Transportiert</th></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/></svg></td><td>Vektor <span class="hex">#00d6a3</span></td><td>Einen Vektorlayer (Punkte, Linien, Polygone, Tabellen).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#e3a33a" stroke="#101010" stroke-width="1.2"/></svg></td><td>Raster <span class="hex">#e3a33a</span></td><td>Einen Rasterlayer (DGM, Bild, Satellitenszene).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#6d8cff" stroke="#101010" stroke-width="1.2"/></svg></td><td>Punktwolke <span class="hex">#6d8cff</span></td><td>Eine Punktwolke (LAS/LAZ, COPC, EPT).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#b07ad6" stroke="#101010" stroke-width="1.2"/></svg></td><td>Netz (Mesh) <span class="hex">#b07ad6</span></td><td>Einen Mesh-Layer.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#a1a1a1" stroke="#101010" stroke-width="1.2"/></svg></td><td>Zahl <span class="hex">#a1a1a1</span></td><td>Eine Dezimalzahl (Abstand, Faktor, …).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#5e9c63" stroke="#101010" stroke-width="1.2"/></svg></td><td>Ganzzahl <span class="hex">#5e9c63</span></td><td>Eine ganze Zahl oder eine Auswahl aus einer Liste.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#cca6d6" stroke="#101010" stroke-width="1.2"/></svg></td><td>Boolesch <span class="hex">#cca6d6</span></td><td>Ja / Nein (ein Kontrollkästchen).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#70b2ff" stroke="#101010" stroke-width="1.2"/></svg></td><td>Text <span class="hex">#70b2ff</span></td><td>Text: Namen, Ausdrücke, SQL, …</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><polygon points="8,2 14,8 8,14 2,8" fill="#a1a1a1" stroke="#101010" stroke-width="1.2"/></svg></td><td>Feld <span class="hex">#a1a1a1</span></td><td>Ein Wert pro Objekt (ein Ausdruck). Als <b>Raute</b> gezeichnet.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d6c27a" stroke="#101010" stroke-width="1.2"/></svg></td><td>KBS <span class="hex">#d6c27a</span></td><td>Ein Koordinatenbezugssystem.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d67ab8" stroke="#101010" stroke-width="1.2"/></svg></td><td>Ausdehnung <span class="hex">#d67ab8</span></td><td>Ein Rechteck (Untersuchungsgebiet).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d9d9d9" stroke="#101010" stroke-width="1.2"/></svg></td><td>Datei <span class="hex">#d9d9d9</span></td><td>Ein Datei- oder Ordnerpfad.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#ffffff" stroke="#101010" stroke-width="1.2"/></svg></td><td>Beliebig <span class="hex">#ffffff</span></td><td>Alles (z. B. der Eingang des Viewers).</td></tr>
+</table>
+
+<h3>Socket-Formen</h3>
+<table>
+  <tr><th style="width:74px">Form</th><th>Bedeutung</th></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/></svg></td><td><b>Kreis</b>: ein normaler Socket für eine Verbindung.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/><circle cx="8" cy="8" r="2.1" fill="#101010"/></svg></td><td><b>Kreis mit dunkler Mitte</b>: ein <b>optionaler</b> Eingang. Der Node läuft auch ohne ihn.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><polygon points="8,2 14,8 8,14 2,8" fill="#a1a1a1" stroke="#101010" stroke-width="1.2"/></svg></td><td><b>Raute</b>: ein Feldwert pro Objekt.</td></tr>
+  <tr><td class="sym"><svg width="14" height="22"><rect x="2.5" y="2" width="9" height="18" rx="4.5" fill="#00d6a3" stroke="#101010" stroke-width="1.2"/></svg></td><td><b>Pille</b>: ein <b>Mehrfach-Eingang</b>, der beliebig viele Verbindungen annimmt (Vektorlayer zusammenführen, Rasterrechner, …).
+    Herausziehen löst die letzte Verbindung.</td></tr>
+</table>
+<div class="note"><b>Automatische Umwandlungen</b> Manche Typen lassen sich ohne zusätzlichen Node verbinden: eine Ganzzahl mit einer Zahl,
+und jeder Layer mit einem Eingang für <b>Ausdehnung</b> (nutzt die Ausdehnung des Layers) oder <b>KBS</b> (nutzt das KBS des Layers).
+Manche Eingänge akzeptieren weitere Typen; fahrt mit der Maus über einen Socket, um zu sehen, welche.</div>
+
+<h3>Verbindungen</h3>
+<table>
+  <tr><th style="width:110px">Verbindung</th><th>Bedeutung</th></tr>
+  <tr><td><svg width="90" height="14"><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#00d6a3" stroke-width="2.2" fill="none"/></svg></td><td>Gefärbt wie die Daten, die sie transportiert.</td></tr>
+  <tr><td><svg width="90" height="14"><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#fff" stroke-width="5.2" fill="none"/><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#00d6a3" stroke-width="3.2" fill="none"/></svg></td><td>Ausgewählt (weißer Rand). <kbd>X</kbd> oder <kbd>Entf</kbd> löscht sie.</td></tr>
+  <tr><td><svg width="90" height="14"><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#00d6a3" stroke-width="2.2" stroke-dasharray="6 4" fill="none"/></svg></td><td>Gestrichelt: die Verbindung, die ihr gerade zieht.</td></tr>
+  <tr><td><svg width="90" height="14"><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#c03030" stroke-width="2.2" stroke-dasharray="6 4" fill="none"/></svg></td><td>Rot: Hier loslassen würde nicht passen.</td></tr>
+  <tr><td><svg width="90" height="14"><path d="M2 10 C 40 10, 50 4, 88 4" stroke="#00d6a3" stroke-opacity="0.35" stroke-width="2.2" fill="none"/></svg></td><td>Blass: Sie berührt einen stummgeschalteten Node.</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="status" data-title="Statussymbole">
+<h2><span class="n">5</span>Statussymbole</h2>
+<p>Das Symbol oben rechts an einem Node zeigt, was im letzten Lauf mit ihm passiert ist. Maus darüber zeigt Details.</p>
+<table>
+  <tr><th style="width:74px">Symbol</th><th style="width:170px">Status</th><th>Bedeutung</th></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="4.5" fill="#5fbf5f" stroke="#0008"/></svg></td><td>Aktuell <span class="hex">#5fbf5f</span></td><td>Der Node hat im letzten Lauf gerechnet.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="4.5" fill="#3f7f3f" stroke="#0008"/></svg></td><td>Aus dem Cache <span class="hex">#3f7f3f</span></td><td>Nichts, was ihn speist, hat sich geändert; sein früheres Ergebnis wurde sofort wiederverwendet.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="4.5" fill="#4f8fe0" stroke="#0008"/></svg></td><td>Läuft <span class="hex">#4f8fe0</span></td><td>Der Node wird gerade berechnet.</td></tr>
+  <tr><td class="sym"><svg width="18" height="18"><rect x="2" y="2" width="14" height="14" rx="3" fill="#e0a030" stroke="#0008"/><polygon points="6.5,5 12.5,9 6.5,13" fill="#1d1d1d"/></svg></td><td>Wartet <span class="hex">#e0a030</span></td><td>Ein <b>manueller</b> Node (langsame oder externe Programme, Algorithmen für den Hauptthread), der nicht live läuft, oder ein
+    Export, der auf <b>Run full</b> wartet. <b>Klickt auf das Symbol</b>, um den Node jetzt zu rechnen (auf der Stichprobe).</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="4.5" fill="#707070" stroke="#0008"/></svg></td><td>Übersprungen / angehalten <span class="hex">#707070</span></td><td>Ein Eingang weiter oben hat noch kein Ergebnis (fehlgeschlagen oder wartend), oder der Lauf wurde angehalten.</td></tr>
+  <tr><td class="sym"><svg width="18" height="18"><circle cx="9" cy="9" r="6.5" fill="#e04545" stroke="#0008"/><line x1="9" y1="5.5" x2="9" y2="9.8" stroke="#fff" stroke-width="1.8"/><circle cx="9" cy="12.3" r="1" fill="#fff"/></svg></td><td>Fehler <span class="hex">#e04545</span></td><td>Der Node ist fehlgeschlagen oder auf diesem Rechner nicht verfügbar. Fahrt mit der <b>Maus</b> über das Symbol für die Meldung; das
+    Log enthält sie ebenfalls. Ein fehlgeschlagener Node wird live erst wieder versucht, wenn sich etwas ändert, das ihn speist.</td></tr>
+  <tr><td class="sym">—</td><td>Kein Symbol</td><td>Der Node hat nicht gerechnet: Er ist nicht mit einem Viewer oder Export verbunden, oder es ist noch nichts gelaufen.</td></tr>
+</table>
+<h3>Fußzeile</h3>
+<p><span class="ptag">PREVIEW 10%</span> bedeutet, dass das Ergebnis auf einer Stichprobe gerechnet wurde, nicht auf allen Daten. Die Zeit daneben
+ist die Rechendauer des Nodes (bei Nodes aus dem Cache: die Dauer beim letzten Rechnen).</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="fields" data-title="Werte bearbeiten">
+<h2><span class="n">6</span>Werte bearbeiten</h2>
+<table>
+  <tr><th style="width:190px">Feld</th><th>Bearbeiten</th></tr>
+  <tr><td>Zahl</td><td>Nach links/rechts <b>ziehen</b> ändert den Wert (<kbd>Shift</kbd> für feine Schritte), oder <b>klicken</b> und tippen. Rechnen geht auch:
+    <code>2*5</code>, <code>sqrt(2)</code>, <code>100/3</code>. <kbd>Enter</kbd> bestätigt, <kbd>Esc</kbd> bricht ab.</td></tr>
+  <tr><td>Text</td><td>Klicken und tippen.</td></tr>
+  <tr><td>Kontrollkästchen</td><td>Klicken zum Umschalten.</td></tr>
+  <tr><td>Auswahl (⌄)</td><td>Klicken und aus einer Liste wählen. Wo mehrere Einträge erlaubt sind, in einer Liste anhaken.</td></tr>
+  <tr><td>Layer</td><td>An Layer-Eingabe-Nodes: klicken und einen Projektlayer wählen (oder einen Layer auf die Arbeitsfläche ziehen).</td></tr>
+  <tr><td>Datei / Ordner</td><td>Klicken zum Durchsuchen. Beim Export: wählen, wohin das Ergebnis geschrieben wird.</td></tr>
+  <tr><td>Feldname</td><td>Klicken: listet die Felder des Layers auf, der an diesem Node ankommt, einschließlich Feldern, die Nodes weiter oben erzeugt haben.
+    Ist dieser Teil des Graphen noch nicht gelaufen, rechnet QNodes ihn zuerst als Vorschau; klickt erneut, wenn er fertig ist.</td></tr>
+  <tr><td>Rasterband</td><td>Klicken: listet die Bänder des verbundenen Rasters auf.</td></tr>
+  <tr><td>Ausdruck</td><td>Klicken: öffnet den QGIS-Ausdruckseditor mit den Feldern und Beispielwerten der ankommenden Daten.</td></tr>
+  <tr><td>Datendefiniert (ƒ)</td><td>Als datendefiniert markierte Werte können sich pro Objekt ändern: <kbd>Alt</kbd>+Klick, um einen Ausdruck einzugeben
+    (z. B. <code>"breite" * 2</code>), oder einen String-Node verbinden, dessen Text der Ausdruck ist. Das Feld zeigt dann <code>ƒ Ausdruck</code>.</td></tr>
+  <tr><td>Ausdehnung</td><td>Klicken: die Ausdehnung des Kartenfensters übernehmen, ein Rechteck auf der Karte <b>zeichnen</b>, die Ausdehnung eines Layers
+    übernehmen oder eintippen. Oder einen Layer mit dem Eingang verbinden.</td></tr>
+  <tr><td>Punkt</td><td>Klicken, dann auf die Karte klicken.</td></tr>
+  <tr><td>KBS</td><td>Klicken: die QGIS-KBS-Auswahl. Oder einen Layer verbinden.</td></tr>
+  <tr><td>Farbe</td><td>Klicken: die QGIS-Farbauswahl.</td></tr>
+  <tr><td>Komplexe Einstellungen</td><td>Feldzuordnungen, Aggregate, Tabellen, Rasterrechner-Ausdrücke und Ähnliches öffnen sich im
+    <b>Parameterdialog</b> des Nodes (Doppelklick auf den Node). Das ist der QGIS-eigene Verarbeitungsdialog, alle Eingabefelder funktionieren wie in QGIS.</td></tr>
+</table>
+<div class="tip"><b>Tipp</b> Im Parameterdialog sind Eingänge, die mit anderen Nodes verbunden sind, schreibgeschützt (ihre Daten kommen über
+die Verbindung), und Ausgabedateien sind ausgegraut: QNodes hält Ergebnisse im Speicher, Dateien schreibt der Export-Node.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="running" data-title="Ausführen">
+<h2><span class="n">7</span>Ausführen</h2>
+<p>Ein Lauf gilt immer den <b>Ausgaben</b> des Graphen: den <b>Viewer</b>- und <b>Export</b>-Nodes, an denen etwas angeschlossen
+ist. QNodes rechnet diese und alles, was sie brauchen, und sonst nichts.</p>
+<div class="grid">
+  <div class="card"><b>Run preview</b> <kbd>Strg</kbd>+<kbd>Enter</kbd><br>Rechnet auf der Stichprobe, einschließlich manueller Nodes.
+    Exporte warten auf Run full.</div>
+  <div class="card"><b>Run full</b> <kbd>Strg</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd><br>Rechnet auf allen Daten. Der einzige Lauf, der Exporte schreibt.</div>
+  <div class="card"><b>Live</b><br>Rechnet kurz nach jeder Änderung auf der Stichprobe neu. Manuelle Nodes laufen nicht live (ihr
+    Symbol zeigt ▶); sie behalten ihr letztes Ergebnis.</div>
+  <div class="card"><b>Einen Node rechnen</b><br>Klickt auf das ▶-Symbol eines Nodes, um ihn und alles, was er braucht, auf der Stichprobe zu rechnen.</div>
+</div>
+<h3>Was nach einer Änderung neu läuft</h3>
+<ul>
+  <li>Nur der geänderte Node und die Nodes danach. Alles andere kommt aus dem Cache
+    (dunkelgrünes Symbol). Verschieben, Umbenennen oder Einklappen von Nodes ändert nichts.</li>
+  <li>Ein Viewer, dessen Ergebnis schon auf der Karte ist, läuft erst wieder, wenn sich davor etwas ändert. So flackert die Karte nicht.</li>
+  <li>Ändert ihr etwas, während ein Live-Lauf läuft, wird dieser nur angehalten, wenn eure Änderung ihn betrifft.
+    Live-Änderungen unterbrechen nie ein Run preview oder Run full, das ihr gestartet habt.</li>
+  <li>Vorschau- und volle Ergebnisse werden getrennt zwischengespeichert; der Wechsel ist sofort da, sobald beide einmal gelaufen sind.</li>
+</ul>
+<h3 id="stopping">Einen Lauf anhalten</h3>
+<p>Drückt jederzeit <b>■ Stop</b> oder <kbd>Esc</kbd>. Das ist immer sicher:</p>
+<ul>
+  <li><b>Fertige Nodes bleiben erhalten.</b> Ihre Ergebnisse bleiben im Cache, der nächste Lauf setzt also dort an, wo dieser aufgehört hat.</li>
+  <li><b>Der gerade laufende Node wird verworfen</b>, nie halb verwendet oder zwischengespeichert. Sein Symbol wird grau (angehalten).</li>
+  <li><b>Exporte hinterlassen nie eine kaputte Datei.</b> Ein Export schreibt in eine temporäre Datei neben dem Ziel und ersetzt
+    die alte Datei erst, wenn das Schreiben fertig ist. Angehalten: Die alte Datei bleibt genau so, wie sie war.</li>
+  <li><b>Externe Programme werden mitsamt allem beendet, was sie gestartet haben</b> (z. B. der Java-Prozess von SNAP), in Sekundenbruchteilen,
+    auch wenn sie gerade nichts ausgeben.</li>
+</ul>
+<p>Die Statusleiste zeigt <i>Stopping…</i>, während QNodes auf den laufenden Node wartet. Verarbeitungsalgorithmen halten zwischen
+  Objekten an, meist sofort. Ein paar Schritte lassen sich nicht unterbrechen (z. B. eine einzelne große GDAL-Operation); dann
+  sagt die Statusleiste das, der Schritt läuft im Hintergrund zu Ende und sein Ergebnis wird verworfen. Ihr könnt währenddessen weiterarbeiten.
+  Das × in der QGIS-Aufgabenverwaltung hält den Lauf genauso an.</p>
+<h3>Ausgabe-Nodes</h3>
+<table>
+  <tr><th style="width:120px">Node</th><th>Funktion</th></tr>
+  <tr><td><b>Viewer</b></td><td>Zeigt seine Eingabe auf der Karte, in der Layergruppe <i>QNodes Preview › Graphname</i>. Vorschaulayer sind
+    nach dem Viewer benannt und tragen das Stichproben-Etikett, z. B. <code>Viewer [PREVIEW 10%]</code>. Löschen oder Trennen des Viewers
+    entfernt seinen Layer. <kbd>Strg</kbd>+<kbd>Shift</kbd>+Klick auf einen beliebigen Node zeigt ihn im Viewer (wiederholen schaltet durch seine Ausgänge).
+    Ihr könnt mehrere Viewer haben.</td></tr>
+  <tr><td><b>Export</b></td><td>Schreibt seine Eingabe in eine Datei (Vektor: jedes OGR-Format nach Endung, z. B. <code>.gpkg</code>, <code>.shp</code>;
+    Raster: z. B. <code>.tif</code>). Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden.</td></tr>
+</table>
+<div class="warn"><b>Eure Daten sind sicher</b> QNodes bearbeitet nie eure Layer oder euer Projekt. Jeder Node schreibt neue, temporäre Ergebnisse;
+nur der Export schreibt Dateien, und nur dorthin, wo ihr es festlegt.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="sampling" data-title="Stichproben">
+<h2><span class="n">8</span>Stichproben für die Vorschau</h2>
+<p>Vorschauen arbeiten mit einem Teil der Daten, damit ihr auch bei großen Datensätzen schnell ausprobieren könnt. Die Stichprobe wird dort gezogen,
+wo die Daten in den Graphen kommen (an den Layer-Eingabe-Nodes), sodass jeder Node danach mit weniger Daten arbeitet. Modus und Größe wählt
+ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
+<table>
+  <tr><th style="width:150px">Modus</th><th>Vektor</th><th>Raster</th><th>Punktwolke</th></tr>
+  <tr><td><b>Preview region</b></td><td>Objekte in einem Rechteck um die Mitte der Daten, das den gewählten Anteil der Fläche abdeckt.</td><td>Auf dasselbe Rechteck zugeschnitten.</td><td>Punkte im Rechteck.</td></tr>
+  <tr><td><b>Random %</b></td><td>Ein zufälliger Anteil der Objekte (jedes Mal dieselben).</td><td>Nutzt die Region.</td><td>Auf den Anteil ausgedünnt.</td></tr>
+  <tr><td><b>First N features</b></td><td>Die ersten 1000 Objekte.</td><td>Nutzt die Region.</td><td>Nutzt die Region.</td></tr>
+  <tr><td><b>Low resolution</b></td><td>Nutzt die Region.</td><td>Das ganze Raster mit gröberen Pixeln.</td><td>Auf den Anteil ausgedünnt.</td></tr>
+  <tr><td><b>Full data</b></td><td colspan="3">Keine Stichprobe: Vorschauen nutzen alle Daten.</td></tr>
+</table>
+<ul>
+  <li>Das Feld <b>%</b> legt den Anteil fest (0,1–100 %).</li>
+  <li>Damit ein Layer immer vollständig genutzt wird (z. B. eine kleine Nachschlagetabelle), hakt an seinem Layer-Eingabe-Node <b>Always use full data</b> an.</li>
+  <li>Nach einer Vorschau schätzt die Statusleiste anhand der Stichprobengröße, wie lange ein voller Lauf dauern würde.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="graphs" data-title="Graphen">
+<h2><span class="n">9</span>Graphen</h2>
+<p>Ein Projekt kann beliebig viele Graphen enthalten, einen pro Tab.</p>
+<table>
+  <tr><th style="width:190px">Um…</th><th>So geht's</th></tr>
+  <tr><td>Graph hinzufügen</td><td>Auf <b>+</b> neben den Tabs klicken, Doppelklick auf freie Fläche in der Tableiste, oder <i>Graphs › New graph</i>.</td></tr>
+  <tr><td>Umbenennen</td><td>Doppelklick auf den Tab oder Rechtsklick › <i>Rename…</i>. Namen sind eindeutig.</td></tr>
+  <tr><td>Umsortieren</td><td>Den Tab ziehen.</td></tr>
+  <tr><td>Duplizieren</td><td>Rechtsklick › <i>Duplicate</i>.</td></tr>
+  <tr><td>Löschen</td><td>Rechtsklick › <i>Delete</i> (mit Rückfrage). Seine Vorschaulayer werden ebenfalls entfernt.</td></tr>
+  <tr><td>Graph weitergeben</td><td>Rechtsklick › <i>Export graph…</i> speichert eine <code>.qgn</code>-Datei; <i>Graphs › Import graph…</i> öffnet eine
+    (oder mehrere) als neue Tabs.</td></tr>
+</table>
+<ul>
+  <li>Alle Graphen werden <b>im QGIS-Projekt gespeichert</b>. Speichert das Projekt, um sie zu behalten.</li>
+  <li>Jeder Graph hat seinen eigenen Rückgängig-Verlauf (<kbd>Strg</kbd>+<kbd>Z</kbd>), seine Ergebnisse und seine Zoomposition.</li>
+  <li>Ein Lauf gehört zu seinem Graphen: Ihr könnt die Tabs wechseln, während ein Graph rechnet.</li>
+  <li><code>.qgn</code>-Dateien speichern nur Werte und Verbindungen, nie Programmpfade oder Passwörter.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="keys" data-title="Tastatur &amp; Maus">
+<h2><span class="n">10</span>Tastatur &amp; Maus</h2>
+<h3>Aufbauen</h3>
+<table>
+  <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · Doppelklick auf die Arbeitsfläche</td><td>Node hinzufügen (tippen zum Suchen)</td></tr>
+  <tr><td class="key">Layer aus dem Layer-Bedienfeld ziehen</td><td>Layer-Eingabe-Node hinzufügen</td></tr>
+  <tr><td class="key">Socket → Socket ziehen</td><td>Verbinden</td></tr>
+  <tr><td class="key">Aus einem verbundenen Eingang ziehen</td><td>Verbindung lösen (auf einem anderen Eingang loslassen verschiebt sie)</td></tr>
+  <tr><td class="key">Verbindung auf freier Fläche loslassen</td><td>Passenden Node hinzufügen; die Suche zeigt nur Nodes, die sich verbinden lassen</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd> + Rechts-Ziehen</td><td>Alle Verbindungen durchschneiden, über die ihr zieht</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>Shift</kbd>+Klick auf einen Node</td><td>Im Viewer zeigen (wiederholen: nächster Ausgang)</td></tr>
+</table>
+<h3>Bearbeiten</h3>
+<table>
+  <tr><td class="key">Doppelklick auf den Node</td><td>Alle Parameter (QGIS-Verarbeitungsdialog)</td></tr>
+  <tr><td class="key">Doppelklick auf den Node-Kopf</td><td>Node umbenennen</td></tr>
+  <tr><td class="key"><kbd>Alt</kbd>+Klick auf einen Wert</td><td>Datendefinierter Ausdruck (wo erlaubt)</td></tr>
+  <tr><td class="key"><kbd>Shift</kbd>+<kbd>D</kbd></td><td>Ausgewählte Nodes duplizieren</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>C</kbd> · <kbd>Strg</kbd>+<kbd>V</kbd></td><td>Kopieren · Einfügen (auch zwischen Graphen)</td></tr>
+  <tr><td class="key"><kbd>M</kbd></td><td>Stummschalten / wieder aktivieren</td></tr>
+  <tr><td class="key"><kbd>H</kbd></td><td>Einklappen / ausklappen</td></tr>
+  <tr><td class="key"><kbd>X</kbd> · <kbd>Entf</kbd></td><td>Ausgewählte Nodes oder Verbindungen löschen</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>Z</kbd> · <kbd>Strg</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Rückgängig · Wiederholen</td></tr>
+  <tr><td class="key">Rechtsklick</td><td>Kontextmenü: hinzufügen, duplizieren, stummschalten, einklappen, Parameter, umbenennen, im Viewer zeigen, kopieren, löschen, einfügen, alles zeigen</td></tr>
+</table>
+<h3>Ausführen</h3>
+<table>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>Enter</kbd></td><td>Run preview</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>Run full</td></tr>
+  <tr><td class="key">Klick auf ein ▶-Symbol</td><td>Diesen Node rechnen (Vorschau)</td></tr>
+  <tr><td class="key"><kbd>Esc</kbd></td><td>Den laufenden Graphen anhalten (Arbeitsfläche hat den Fokus, nicht beim Tippen)</td></tr>
+</table>
+<h3>Navigieren</h3>
+<table>
+  <tr><td class="key">Mausrad</td><td>Zoomen</td></tr>
+  <tr><td class="key">Mittlere Maustaste ziehen · <kbd>Alt</kbd>+Ziehen</td><td>Verschieben</td></tr>
+  <tr><td class="key">Auf freier Fläche ziehen</td><td>Mit einem Rechteck auswählen</td></tr>
+  <tr><td class="key"><kbd>Pos1</kbd> · <kbd>F</kbd></td><td>Alles zeigen · Auswahl zeigen</td></tr>
+  <tr><td class="key"><kbd>F1</kbd></td><td>Diese Hilfe öffnen</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="external" data-title="Externe Programme">
+<h2><span class="n">11</span>Externe Programme</h2>
+<p>Kommandozeilen-Programme (CloudCompare, SNAP, WhiteboxTools, PDAL, eigene Skripte, …) werden über <b>Node-Packs</b> zu Nodes:
+kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms beschreiben. Programmieren ist nicht nötig.</p>
+<ul>
+  <li>Mitgelieferte Packs liegen im Ordner <code>nodepacks</code> des Plugins. Eigene gehören nach
+    <code>&lt;QGIS-Profil&gt;/qnodes/nodepacks/</code> und ersetzen mitgelieferte mit derselben ID.</li>
+  <li><b>Sagt QNodes einmalig, wo die Programme liegen</b>: Klickt in der Werkzeugleiste auf <b>⚙</b> (Settings) (oder <i>Erweiterungen › QNodes ›
+    QNodes Settings…</i>). Jedes Programm und jeder Ordner, den die installierten Werkzeuge brauchen, wird mit den Werkzeugen aufgelistet, die es nutzen.
+    Wählt den Pfad aus; <span style="color:#5fbf5f">✓ found</span> heißt, das Werkzeug kann starten, <span style="color:#e04545">✗ not found</span> heißt,
+    es kann nicht (Maus darüber zeigt den Pfad, nach dem QNodes gesucht hat). Pfade bleiben nur auf diesem Rechner, nie in Graphen oder Projekten.</li>
+  <li>Ein Werkzeug ohne eingestellten Pfad schlägt mit „setting … is not set“ fehl. Pfad einstellen, speichern, erneut ausführen.</li>
+  <li><b>Add setting…</b> fügt einen Pfad für eigene Node-Packs hinzu (der Name, der im Manifest als <code>{config.NAME}</code> steht);
+    <b>Open node-pack folder</b> öffnet den Ordner für eigene Packs.</li>
+  <li>Externe Programme sind standardmäßig <b>manuell</b> (▶-Symbol): Sie laufen nicht live, nur mit Run preview, Run full oder einem Klick auf das Symbol.</li>
+  <li>Ein Werkzeug, das es für euer Betriebssystem nicht gibt, wird als nicht verfügbar angezeigt (rotes Symbol).</li>
+  <li>Das vollständige Format ist in <code>docs/node-packs.md</code> im QNodes-Repository beschrieben (englisch).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="faq" data-title="Fehlerbehebung">
+<h2><span class="n">12</span>Fehlerbehebung</h2>
+<h3>Beim Drücken von Run passiert nichts</h3>
+<p>Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Die Statusleiste zeigt dann „Nothing to run“. Verbindet euren
+letzten Node mit dem Viewer oder klickt ihn mit <kbd>Strg</kbd>+<kbd>Shift</kbd> an.</p>
+<h3>Ein Node hat ein rotes Symbol</h3>
+<p>Fahrt mit der Maus über das Symbol, um den Fehler zu lesen, oder öffnet das <b>Log</b>. Häufige Ursachen: Ein Pflichteingang ist nicht gesetzt
+(„missing input“), ein Feldname existiert in den ankommenden Daten nicht, oder ein Programmpfad ist nicht eingestellt.</p>
+<h3>Ein Node zeigt ▶ und aktualisiert sich nicht live</h3>
+<p>Es ist ein manueller Node. Klickt auf das Symbol oder drückt Run preview. Exporte zeigen ▶ während Vorschauen: Sie warten auf Run full.</p>
+<h3>Die Feldliste ist leer</h3>
+<p>Verbindet einen Layer mit dem Eingang, zu dem das Feld gehört. Kommen die Daten von einem Node, der noch nicht gelaufen ist, startet ein Klick
+auf das Feld eine kurze Vorschau dieses Teils des Graphen; klickt erneut, wenn sie fertig ist.</p>
+<h3>Mein Export hat keine Datei geschrieben</h3>
+<p>Exporte laufen nur mit <b>Run full</b>. Prüft, ob der Pfad gesetzt ist und der Ordner existiert. Ist die Zieldatei in QGIS oder einem anderen
+Programm geöffnet, kann sie nicht ersetzt werden: schließen und erneut ausführen.</p>
+<h3>Ein Node ist dunkelrot mit „missing“</h3>
+<p>Der Graph nutzt einen Node-Typ, der hier nicht installiert ist, meist aus einem Node-Pack. Installiert das Pack und öffnet das Projekt erneut.</p>
+<h3>Die Vorschau sieht anders aus als das volle Ergebnis</h3>
+<p>Sie wird auf einer Stichprobe gerechnet (siehe das orange Etikett). Regions-Vorschauen zeigen nur einen Teil der Fläche, Zufalls-Vorschauen nur
+einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhängt, können abweichen. Nutzt Run full für endgültige Ergebnisse.</p>
+<h3>Ausdrücke im Rasterrechner</h3>
+<p>Layer behalten in Vorschauen ihre Namen, daher funktionieren Ausdrücke wie <code>"dem@1" * 2</code> sowohl in Vorschau- als auch in vollen Läufen.</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="glossary" data-title="Glossar">
+<h2><span class="n">13</span>Glossar</h2>
+<table>
+  <tr><td class="key"><b>Graph</b></td><td>Ein Arbeitsablauf: Nodes und die Verbindungen zwischen ihnen. Ein Projekt kann mehrere haben.</td></tr>
+  <tr><td class="key"><b>Node</b></td><td>Ein Schritt: ein Layer, ein Wert, ein Werkzeug, ein Viewer oder ein Export.</td></tr>
+  <tr><td class="key"><b>Socket</b></td><td>Ein Ein- oder Ausgangspunkt an einem Node.</td></tr>
+  <tr><td class="key"><b>Verbindung</b></td><td>Eine Verbindung von einem Ausgangs-Socket zu einem Eingangs-Socket.</td></tr>
+  <tr><td class="key"><b>Ausgabe-Node</b></td><td>Ein Viewer oder Export. Für sie werden Läufe gemacht.</td></tr>
+  <tr><td class="key"><b>Vorschau</b></td><td>Ein Lauf auf einer Stichprobe der Daten.</td></tr>
+  <tr><td class="key"><b>Cache</b></td><td>Ergebnisse, die QNodes aufbewahrt, damit unveränderte Nodes nicht neu gerechnet werden.</td></tr>
+  <tr><td class="key"><b>Manueller Node</b></td><td>Ein Node, der nicht live läuft; er läuft mit Run preview, Run full oder einem Klick auf sein Symbol.</td></tr>
+  <tr><td class="key"><b>Stummgeschalteter Node</b></td><td>Ein übersprungener Node: Seine Eingabe wird direkt durchgereicht.</td></tr>
+  <tr><td class="key"><b>Datendefiniert</b></td><td>Ein Wert, der pro Objekt aus einem Ausdruck berechnet wird.</td></tr>
+  <tr><td class="key"><b>Node-Pack</b></td><td>Eine Sammlung von YAML-Dateien, die Kommandozeilen-Programme zu Nodes machen.</td></tr>
+</table>
+</section>
+
+<footer>QNodes · experimentell · läuft mit QGIS 3.28 und neuer, auch QGIS 4 · unter Windows, Linux und macOS.</footer>
+</main>
+
+<script>
+  // Table of contents, active-section highlight and search. Works offline.
+  const sections = Array.from(document.querySelectorAll("main section"));
+  const toc = document.getElementById("toc");
+  sections.forEach((s, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<a href="#${s.id}"><span class="num">${i + 1}</span>${s.dataset.title}</a>`;
+    toc.appendChild(li);
+  });
+  const links = Array.from(toc.querySelectorAll("a"));
+  const highlight = () => {
+    let current = sections.find((s) => !s.classList.contains("hidden"));
+    for (const s of sections) {
+      if (!s.classList.contains("hidden") && s.getBoundingClientRect().top < 120) current = s;
+    }
+    links.forEach((a) => a.classList.toggle("active", current && a.getAttribute("href") === "#" + current.id));
+  };
+  document.addEventListener("scroll", highlight, { passive: true });
+  highlight();
+
+  const search = document.getElementById("search");
+  search.addEventListener("input", () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    sections.forEach((s, i) => {
+      const hit = words.every((w) => s.textContent.toLowerCase().includes(w));
+      s.classList.toggle("hidden", !hit);
+      links[i].parentElement.style.display = hit ? "" : "none";
+      if (hit) shown++;
+    });
+    document.getElementById("nomatch").style.display = shown ? "none" : "block";
+    highlight();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement !== search) { e.preventDefault(); search.focus(); }
+    if (e.key === "Escape" && document.activeElement === search) { search.value = ""; search.dispatchEvent(new Event("input")); search.blur(); }
+  });
+</script>
+</body>
+</html>
