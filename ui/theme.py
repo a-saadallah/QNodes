@@ -180,8 +180,11 @@ DOCK_QSS = """
 }
 #QNodesStatusBar QToolButton:hover { background: #333333; }
 #QNodesStatusBar QToolButton:checked { background: #383838; color: #eeeeee; }
-#QNodesStatusBar QProgressBar { background: #2a2a2a; border: none; border-radius: 2px; }
-#QNodesStatusBar QProgressBar::chunk { background: #4772b3; border-radius: 2px; }
+#QNodesStatusBar QProgressBar {
+    background: #2a2a2a; border: 1px solid #141414; border-radius: 4px;
+    color: #f0f0f0; font-size: 8pt; text-align: center;
+}
+#QNodesStatusBar QProgressBar::chunk { background: #4772b3; border-radius: 3px; }
 
 #QNodesLog {
     background: #181818; color: #c8c8c8; border: none; border-top: 1px solid #141414;

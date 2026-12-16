@@ -100,3 +100,18 @@ def test_changed_nodes(registry):
     assert changed_nodes(old, new2) == {"dangling"}
     new2.remove_node("src")
     assert changed_nodes(old, new2) == {"src", "scale", "view", "dangling"}
+
+
+def test_progress_callbacks(registry):
+    g = build(registry)
+    started, done = [], []
+    r = Engine(registry).evaluate(
+        g,
+        ["view"],
+        RunMode.PREVIEW,
+        PREVIEW,
+        on_node=lambda nid, i, n: started.append((nid, i, n)),
+        on_result=lambda nid, res: done.append((nid, res.status)),
+    )
+    assert started == [("src", 0, 3), ("scale", 1, 3), ("view", 2, 3)]
+    assert done == [(nid, r[nid].status) for nid, _, _ in started]

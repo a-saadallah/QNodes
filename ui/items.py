@@ -243,6 +243,7 @@ class NodeItem(QGraphicsItem):
         self.error: str | None = None
         self.seconds: float | None = None
         self.preview_label = ""
+        self.progress: float | None = None  # 0-100 while running, when the node reports it
         self._drag: dict[str, Any] | None = None  # number-field drag state
         self._editor: QGraphicsProxyWidget | None = None
         self._font = theme.ui_font(8.5)
@@ -477,6 +478,19 @@ class NodeItem(QGraphicsItem):
             fm.elidedText(text, Qt.TextElideMode.ElideRight, title_rect.width()),
         )
 
+        # Progress strip along the bottom of the header while the node runs
+        if self.status == "running":
+            strip = QRectF(4, theme.HEADER_HEIGHT - 4, self.width - 8, 3)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 90))
+            painter.drawRoundedRect(strip, 1.5, 1.5)
+            if self.progress:
+                done = QRectF(
+                    strip.left(), strip.top(), strip.width() * self.progress / 100.0, strip.height()
+                )
+                painter.setBrush(theme.STATUS_COLORS["running"].lighter(120))
+                painter.drawRoundedRect(done, 1.5, 1.5)
+
         # Status badge
         if self.status:
             color = theme.STATUS_COLORS.get(self.status, theme.STATUS_COLORS["skipped"])
@@ -633,6 +647,8 @@ class NodeItem(QGraphicsItem):
 
     def _paint_footer(self, painter: QPainter) -> None:
         parts = []
+        if self.status == "running" and self.progress is not None:
+            parts.append(f"{self.progress:.0f} %")
         if self.seconds is not None and self.status in ("ok", "cached"):
             s = self.seconds
             parts.append(f"{s * 1000:.0f} ms" if s < 1 else f"{s:.2f} s")
@@ -665,6 +681,12 @@ class NodeItem(QGraphicsItem):
         self, status: str | None, error: str | None = None, seconds: float | None = None, preview: str = ""
     ) -> None:
         self.status, self.error, self.seconds, self.preview_label = status, error, seconds, preview
+        if status != "running":
+            self.progress = None
+        self.update()
+
+    def set_progress(self, percent: float | None) -> None:
+        self.progress = percent
         self.update()
 
     # ---- interaction ----------------------------------------------------------------

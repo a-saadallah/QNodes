@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 from qgis.core import QgsProcessingFeedback, QgsTask
-from qgis.PyQt.QtCore import pyqtSignal
+from qgis.PyQt.QtCore import Qt, pyqtSignal
 
 from ..core.engine import Engine, RunMode
 from ..core.graph import Graph
@@ -31,7 +31,14 @@ class _Feedback(QgsProcessingFeedback):
 
 
 class GraphTask(QgsTask):
+    """Progress: the task's own progress (also shown by QGIS's task manager) is the
+    share of the run done: finished nodes plus the running node's own percentage.
+    The signals below are emitted from the worker thread; Qt queues them to the UI."""
+
     log = pyqtSignal(str)
+    nodeStarted = pyqtSignal(str, int, int)  # noqa: N815  node id, index, total
+    nodeProgress = pyqtSignal(str, float)  # noqa: N815  node id, 0-100
+    nodeDone = pyqtSignal(str, object)  # noqa: N815  node id, NodeResult
 
     def __init__(
         self,
@@ -58,7 +65,10 @@ class GraphTask(QgsTask):
         self.results = {}
         self.seconds = 0.0
         self.feedback = _Feedback(self)
-        self.feedback.progressChanged.connect(self.setProgress)
+        self._current: str | None = None
+        self._index, self._total, self._last_emit = 0, 1, -1.0
+        # Direct: computed in the thread that reports progress, without waiting for the UI.
+        self.feedback.progressChanged.connect(self._node_progress, Qt.ConnectionType.DirectConnection)
 
     def run(self) -> bool:
         start = time.perf_counter()
@@ -72,11 +82,35 @@ class GraphTask(QgsTask):
                 resources=self.resources,
                 input_hook=runtime.adopt,
                 unchanged=self.unchanged,
+                on_node=self._node_started,
+                on_result=self._node_done,
             )
         finally:
             runtime.release(self.engine, self.results, self.resources)
         self.seconds = time.perf_counter() - start
         return not self.isCanceled()
+
+    def _node_started(self, node_id: str, index: int, total: int) -> None:
+        self._current, self._index, self._total, self._last_emit = node_id, index, max(total, 1), -1.0
+        self.setProgress(100.0 * index / self._total)
+        self.nodeStarted.emit(node_id, index, total)
+
+    def _node_progress(self, percent: float) -> None:
+        node_id = self._current
+        if node_id is None:
+            return
+        percent = max(0.0, min(100.0, float(percent)))
+        if abs(percent - self._last_emit) < 1.0 and percent < 100.0:
+            return  # at most ~100 updates per node
+        self._last_emit = percent
+        self.setProgress(100.0 * (self._index + percent / 100.0) / self._total)
+        self.nodeProgress.emit(node_id, percent)
+
+    def _node_done(self, node_id: str, result) -> None:
+        if node_id == self._current:
+            self._current = None
+        self.setProgress(100.0 * (self._index + 1) / self._total)
+        self.nodeDone.emit(node_id, result)
 
     def cancel(self) -> None:
         self.feedback.cancel()

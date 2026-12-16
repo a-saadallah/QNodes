@@ -236,7 +236,8 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
     (see <a href="#external">External tools</a>) · open this help (hover it for a shortcut list).</td></tr>
   <tr><td><span class="call">8</span></td><td>Canvas</td><td>Where you build the graph. See <a href="#nodes">Nodes</a> and <a href="#keys">Keyboard &amp; mouse</a>.</td></tr>
   <tr><td><span class="call">9</span></td><td>Status bar</td><td>The dot shows the state of the last run (colours below), followed by a summary: how
-    many nodes ran, how many were reused from the cache, and an estimate for a full run. A thin progress bar appears while running.</td></tr>
+    many nodes ran, how many were reused from the cache, and an estimate for a full run. While a run is going it shows the node being
+    computed ("Buffer (2 of 4)"), a progress bar for the whole run and the elapsed time. QGIS's task manager shows the same progress.</td></tr>
   <tr><td><span class="call">10</span></td><td>Log</td><td>Shows or hides the run log: messages from the tools and every error.
     The number counts errors you have not seen yet.</td></tr>
 </table>
@@ -276,7 +277,8 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
       connected to another node's output; a connected input shows no field.</li>
     <li><b>Advanced</b>: less common settings, folded away. Click to show them.</li>
     <li><b>Footer</b>: the orange tag means the result was computed on a preview sample; the time is how long
-      the node took.</li>
+      the node took. While a node runs, a blue strip under its header and a percentage in the footer show its progress,
+      and its badge changes as soon as it is done.</li>
     <li><b>All settings</b>: double-click the node body (or right-click › <i>Parameters…</i>) to open the full QGIS
       Processing panel for the node.</li>
   </ol>

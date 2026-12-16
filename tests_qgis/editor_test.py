@@ -162,6 +162,12 @@ pump()
 # --- run preview, check status badges ---
 dock.mode_combo.setCurrentIndex(1)  # random %
 dock.run(RunMode.PREVIEW)
+run_task = dock.task
+seen = {"started": [], "done": [], "progress": []}
+run_task.nodeStarted.connect(lambda nid, i, n: seen["started"].append((i, n)))
+run_task.nodeDone.connect(lambda nid, r: seen["done"].append(r.status.value))
+run_task.progressChanged.connect(lambda p: seen["progress"].append(p))
+assert dock.progress.isVisible() and dock.elapsed.isVisible()
 t0 = time.time()
 while dock.task is not None and time.time() - t0 < 60:
     pump()
@@ -171,6 +177,12 @@ print("status:", dock.status.text())
 first = {scene.node_items[n].title: scene.node_items[n].status for n in scene.node_items}
 print("first run:", first)
 assert set(first.values()) == {"ok"}, first
+print("progress:", seen["started"], seen["done"], f"{len(seen['progress'])} updates")
+assert [i for i, _ in seen["started"]] == list(range(5)) and {n for _, n in seen["started"]} == {5}
+assert seen["done"] == ["ok"] * 5
+assert seen["progress"] == sorted(seen["progress"]), "progress only moves forward"
+assert seen["progress"][-1] == 100
+assert not dock.progress.isVisible() and not dock.elapsed.isVisible()
 scene.clearSelection()
 scene.node_items[buf.node.id].setSelected(True)
 view.frame()

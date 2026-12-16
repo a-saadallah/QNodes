@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass
 
 from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject
@@ -265,9 +266,20 @@ class QNodesDock(QDockWidget):
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
-        self.progress.setTextVisible(False)
-        self.progress.setFixedSize(120, 6)
+        self.progress.setTextVisible(True)
+        self.progress.setFormat("%p %")
+        self.progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.progress.setFixedSize(220, 16)
+        self.progress.setToolTip("Progress of the whole run (also in QGIS's task manager)")
         self.progress.hide()
+        self.elapsed = QLabel()
+        self.elapsed.setToolTip("Time since the run started")
+        self.elapsed.setMinimumWidth(36)
+        self.elapsed.hide()
+        self._run_started = 0.0
+        self._clock = QTimer(self)
+        self._clock.setInterval(500)
+        self._clock.timeout.connect(self._tick)
         self.log_btn = QToolButton()
         self.log_btn.setText("Log")
         self.log_btn.setIcon(icon("mMessageLog.svg"))
@@ -278,6 +290,7 @@ class QNodesDock(QDockWidget):
         row.addWidget(self.status_dot)
         row.addWidget(self.status, 1)
         row.addWidget(self.progress)
+        row.addWidget(self.elapsed)
         row.addWidget(self.log_btn)
         return bar
 
@@ -622,19 +635,77 @@ class QNodesDock(QDockWidget):
         self.task = task
         tab.scene.mark_running(self._likely_to_run(tab, order))
         task.log.connect(self._log)
-        task.progressChanged.connect(self._progress)  # a bound slot: queued to the main thread
+        # Bound slots on the dock: Qt queues these worker-thread signals to the main thread.
+        task.progressChanged.connect(self._progress)
+        task.nodeStarted.connect(self._node_started)
+        task.nodeProgress.connect(self._node_progress)
+        task.nodeDone.connect(self._node_done)
         task.taskCompleted.connect(lambda: self._finished(task))
         task.taskTerminated.connect(lambda: self._finished(task))
         self.cancel_btn.setEnabled(True)
         self.progress.setValue(0)
         self.progress.show()
-        where = "" if tab is self.active else f"“{tab.name}”: "
-        self._set_state("running", f"{where}running {mode.value} ({sampling.label() or 'full data'})…")
+        self._run_started = time.perf_counter()
+        self._tick()
+        self.elapsed.show()
+        self._clock.start()
+        self._set_state("running", self._running_text(task))
         QgsApplication.taskManager().addTask(task)
 
     @pyqtSlot(float)
     def _progress(self, value: float) -> None:
-        self.progress.setValue(int(value))
+        if self.sender() is self.task:
+            self.progress.setValue(int(value))
+
+    def _tick(self) -> None:
+        seconds = int(time.perf_counter() - self._run_started)
+        self.elapsed.setText(f"{seconds // 60}:{seconds % 60:02d}")
+
+    def _running_text(
+        self, task: GraphTask, node_id: str | None = None, index: int = 0, total: int = 0
+    ) -> str:
+        where = "" if task.tab is self.active else f"“{task.tab.name}”: "
+        text = f"{where}Running {task.mode.value} ({task.sampling.label() or 'full data'})"
+        node = task.graph.nodes.get(node_id) if node_id else None
+        if node is not None:
+            node_type = self.registry.get(node.type_id) if node.type_id in self.registry else None
+            name = node.label or (node_type.label if node_type else node.type_id)
+            text += f" · {name} ({index + 1} of {total})"
+        return text + "…"
+
+    def _task_item(self, node_id: str):
+        """(task, node item) for a signal from the running task, if its graph is still open."""
+        task = self.sender()
+        if task is not self.task or task.tab not in self.tabs:
+            return task, None
+        return task, task.tab.scene.node_items.get(node_id)
+
+    @pyqtSlot(str, int, int)
+    def _node_started(self, node_id: str, index: int, total: int) -> None:
+        task, _ = self._task_item(node_id)
+        if task is self.task:
+            self.status.setText(self._running_text(task, node_id, index, total))
+
+    @pyqtSlot(str, float)
+    def _node_progress(self, node_id: str, percent: float) -> None:
+        _, item = self._task_item(node_id)
+        if item is not None:
+            if item.status != "running":
+                item.set_status("running")
+            item.set_progress(percent)
+
+    @pyqtSlot(str, object)
+    def _node_done(self, node_id: str, result) -> None:
+        """Show each node's result as soon as it has one, not only at the end of the run."""
+        _, item = self._task_item(node_id)
+        if item is None or result.status == Status.CANCELED:
+            return
+        item.set_status(
+            result.status.value,
+            result.error,
+            result.seconds if result.has_outputs else None,
+            result.sampling_label if result.has_outputs else "",
+        )
 
     def _start_next(self) -> None:
         while self._queue and self.task is None:
@@ -700,6 +771,8 @@ class QNodesDock(QDockWidget):
             self.task = None
             self.cancel_btn.setEnabled(False)
             self.progress.hide()
+            self.elapsed.hide()
+            self._clock.stop()
         superseded = task.isCanceled() and bool(self._queue)
         if tab is not None:
             if superseded:

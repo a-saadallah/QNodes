@@ -112,6 +112,8 @@ class Engine:
         resources: dict[str, Any] | None = None,
         input_hook: Callable[[Any], Any] | None = None,
         unchanged: dict[str, str] | None = None,
+        on_node: Callable[[str, int, int], None] | None = None,
+        on_result: Callable[[str, NodeResult], None] | None = None,
     ) -> dict[str, NodeResult]:
         """Evaluate the nodes `targets` need (default: every node).
 
@@ -122,6 +124,8 @@ class Engine:
         holds (e.g. a viewer's layer on the map). Such a node is not run again
         while its key stays the same, even if its type is not cached; it is
         reported CACHED without outputs.
+        `on_node(node_id, index, total)` is called before each node is looked at,
+        `on_result(node_id, result)` as soon as it has a result (progress display).
         """
         unchanged = unchanged or {}
         if mode == RunMode.FULL or sampling is None:
@@ -133,7 +137,18 @@ class Engine:
         hashes: dict[str, str] = {}
         canceled = False
 
-        for node_id in graph.topological_order(targets):
+        order = graph.topological_order(targets)
+        previous: str | None = None
+
+        def report(nid: str | None) -> None:
+            if on_result is not None and nid is not None and nid in results:
+                on_result(nid, results[nid])
+
+        for index, node_id in enumerate(order):
+            report(previous)  # every branch below ends with `continue`
+            previous = node_id
+            if on_node is not None:
+                on_node(node_id, index, len(order))
             node = graph.nodes[node_id]
 
             if canceled or (feedback is not None and feedback.isCanceled()):
@@ -273,6 +288,7 @@ class Engine:
                 Status.OK, outputs, seconds=seconds, cache_key=key, sampling_label=sampling.label()
             )
 
+        report(previous)
         return results
 
     def _remember_failure(self, key: str, error: str, seconds: float) -> None:
