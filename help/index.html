@@ -212,7 +212,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
     <span class="b stop">■ Stop</span><span class="sep"></span>
     <span class="call">5</span><span class="b live">⟳ Live</span><span class="sep"></span>
     <span class="call">6</span><span style="color:#b8b8b8">Sample</span><span class="in">Random % ▾</span><span class="in">10,0 %</span>
-    <span class="grow"></span><span class="call">7</span><span class="b">⤢</span><span class="b">?</span>
+    <span class="grow"></span><span class="call">7</span><span class="b">⤢</span><span class="b">⚙</span><span class="b">?</span>
   </div>
   <div class="canvas"><span class="call">8</span>&nbsp; the node canvas</div>
   <div class="status">
@@ -232,7 +232,8 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
     the current run. See <a href="#running">Running</a>.</td></tr>
   <tr><td><span class="call">5</span></td><td>Live</td><td>When on (green), the graph re-runs on the preview sample shortly after every change.</td></tr>
   <tr><td><span class="call">6</span></td><td>Sample</td><td>How the preview sample is taken and how big it is. See <a href="#sampling">Preview sampling</a>.</td></tr>
-  <tr><td><span class="call">7</span></td><td>Frame all · Help</td><td>Zoom to show every node · open this help (hover it for a shortcut list).</td></tr>
+  <tr><td><span class="call">7</span></td><td>Frame all · Settings · Help</td><td>Zoom to show every node · where external tools are installed
+    (see <a href="#external">External tools</a>) · open this help (hover it for a shortcut list).</td></tr>
   <tr><td><span class="call">8</span></td><td>Canvas</td><td>Where you build the graph. See <a href="#nodes">Nodes</a> and <a href="#keys">Keyboard &amp; mouse</a>.</td></tr>
   <tr><td><span class="call">9</span></td><td>Status bar</td><td>The dot shows the state of the last run (colours below), followed by a summary: how
     many nodes ran, how many were reused from the cache, and an estimate for a full run. A thin progress bar appears while running.</td></tr>
@@ -533,9 +534,13 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 <ul>
   <li>Bundled packs live in the plugin's <code>nodepacks</code> folder. Your own go in
     <code>&lt;QGIS profile&gt;/qnodes/nodepacks/</code> and override bundled ones with the same id.</li>
-  <li>Tool locations are read from QGIS settings under <code>qnodes/tools</code>, never from graph files. There is no settings
-    dialog yet: set a path once in the QGIS Python console (<i>Plugins › Python Console</i>), e.g.<br>
-    <code>QgsSettings().setValue("qnodes/tools/cloudcompare_path", r"C:\Program Files\CloudCompare\CloudCompare.exe")</code></li>
+  <li><b>Tell QNodes where the programs are</b> once: click <b>⚙ Settings</b> in the toolbar (or <i>Plugins › QNodes ›
+    QNodes Settings…</i>). Every program or folder the installed tools need is listed with the tools that use it. Browse to it;
+    <span style="color:#5fbf5f">✓ found</span> means the tool can start, <span style="color:#e04545">✗ not found</span> means it
+    cannot (hover for the path QNodes looked for). Paths are kept on this computer only, never in graphs or projects.</li>
+  <li>A tool whose path is not set fails with "setting … is not set". Set it, save, and run again.</li>
+  <li><b>Add setting…</b> adds a path for your own node packs (the name used as <code>{config.NAME}</code> in the manifest);
+    <b>Open node-pack folder</b> opens the folder for your own packs.</li>
   <li>External tools are <b>manual</b> by default (▶ badge): they do not run live, only with Run preview, Run full or a badge click.</li>
   <li>A tool that does not exist on your operating system shows as unavailable (red badge).</li>
   <li>The full format is described in <code>docs/node-packs.md</code> in the QNodes repository.</li>

@@ -1,9 +1,14 @@
 # ESA SNAP Graph Processing Tool (gpt): radiometric calibration of Sentinel-1.
-# Set "snap_home" once in QNodes > Settings > External tools.
+# Set it once in the QNodes settings (toolbar › Settings).
 # Later: chains of SNAP nodes get compiled into ONE gpt graph XML (see docs/DESIGN.md).
 id: snap.calibrate
 label: Calibration (Sentinel-1)
 category: Remote Sensing / SNAP
+settings:
+  snap_home:
+    label: SNAP installation folder
+    type: folder
+    description: The folder that contains bin/gpt (e.g. C:\Program Files\esa-snap).
 executable:
   windows: "{config.snap_home}/bin/gpt.exe"
   linux: "{config.snap_home}/bin/gpt"

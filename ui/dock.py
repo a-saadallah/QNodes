@@ -6,7 +6,7 @@ import json
 import os
 from dataclasses import dataclass
 
-from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
+from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject
 from qgis.PyQt.QtCore import QSize, Qt, QTimer, pyqtSlot
 from qgis.PyQt.QtGui import QKeySequence
 from qgis.PyQt.QtWidgets import (
@@ -40,6 +40,7 @@ from ..core.graph import Graph, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
 from ..qgis_nodes import runtime
 from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
+from ..qgis_nodes.tool_settings import tool_config
 from . import theme
 from .graphbar import GraphBar, icon
 from .help import open_help
@@ -50,7 +51,6 @@ from .view import SHORTCUTS, GraphView
 PREVIEW_GROUP = "QNodes Preview"
 GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group belongs to
 PROJECT_SCOPE = "qnodes"
-SETTINGS_TOOLS = "qnodes/tools"
 FILE_FILTER = "QNodes graph (*.qgn)"
 
 SAMPLING_LABELS = [
@@ -60,16 +60,6 @@ SAMPLING_LABELS = [
     (SamplingMode.LOW_RES, "Low resolution"),
     (SamplingMode.NONE, "Full data"),
 ]
-
-
-def tool_config() -> dict[str, str]:
-    """External tool paths from QGIS settings (never from graph files)."""
-    s = QgsSettings()
-    s.beginGroup(SETTINGS_TOOLS)
-    try:
-        return {k: s.value(k, "") for k in s.childKeys()}
-    finally:
-        s.endGroup()
 
 
 @dataclass(eq=False)
@@ -217,6 +207,9 @@ class QNodesDock(QDockWidget):
         self.fraction_spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.fraction_spin.setFixedWidth(64)
 
+        self.settings_btn = self._tool_button(
+            "", "mActionOptions.svg", "Settings: where external tools are installed"
+        )
         self.frame_btn = self._tool_button("", "mActionZoomFullExtent.svg", "Frame all nodes (Home)")
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
@@ -239,6 +232,7 @@ class QNodesDock(QDockWidget):
         spacer.setStyleSheet("background: transparent;")
         bar.addWidget(spacer)
         bar.addWidget(self.frame_btn)
+        bar.addWidget(self.settings_btn)
         bar.addWidget(self.help_btn)
 
         self.preview_btn.clicked.connect(lambda: self.run(RunMode.PREVIEW))
@@ -255,6 +249,7 @@ class QNodesDock(QDockWidget):
         )
         self.frame_btn.clicked.connect(lambda: self.view.frame())
         self.help_btn.clicked.connect(self.show_help)
+        self.settings_btn.clicked.connect(self.open_settings)
         return bar
 
     def _build_status_bar(self) -> QWidget:
@@ -285,6 +280,23 @@ class QNodesDock(QDockWidget):
         row.addWidget(self.progress)
         row.addWidget(self.log_btn)
         return bar
+
+    def open_settings(self) -> bool:
+        """The settings dialog (external tool paths). True if saved."""
+        from ..qgis_nodes import user_packs_dir
+        from .settings_dialog import SettingsDialog
+
+        dlg = SettingsDialog(self.registry, self, str(user_packs_dir()))
+        try:
+            saved = dlg.exec() == SettingsDialog.DialogCode.Accepted
+        finally:
+            dlg.deleteLater()
+        if saved:
+            self.engine.config = tool_config()
+            self.engine.failures.clear()  # tools that failed for a missing path may work now
+            self._message("Settings saved")
+            self.graph_changed()
+        return saved
 
     def show_help(self, section: str = "") -> None:
         if not open_help(section):

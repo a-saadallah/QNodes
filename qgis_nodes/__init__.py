@@ -35,6 +35,7 @@ def build_registry() -> NodeRegistry:
         manifests, errors = discover_manifests(folder)
         for m in manifests:
             registry.register(make_node_type(m, io), replace=True)  # user packs override bundled
+            registry.manifests[m.id] = m
         for e in errors:
             QgsMessageLog.logMessage(e, LOG_TAG)
     return registry

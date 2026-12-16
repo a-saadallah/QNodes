@@ -70,6 +70,7 @@ class ToolManifest:
     env: dict[str, str] = field(default_factory=dict)
     version: int = 1
     path: str | None = None  # where the manifest was loaded from
+    settings: dict[str, dict[str, str]] = field(default_factory=dict)  # optional labels for {config.*}
 
     @property
     def platforms(self) -> tuple[str, ...]:
@@ -133,7 +134,24 @@ def parse_manifest(data: dict[str, Any], path: str | None = None) -> ToolManifes
         env={str(k): str(v) for k, v in (data.get("env") or {}).items()},
         version=int(data.get("version", 1)),
         path=path,
+        settings=_parse_settings(data.get("settings")),
     )
+
+
+def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
+    """Optional `settings:` block: {name: {label, type: file|folder, description}}."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ManifestError("'settings' must be a mapping")
+    out: dict[str, dict[str, str]] = {}
+    for name, spec in raw.items():
+        spec = spec if isinstance(spec, dict) else {"label": str(spec)}
+        kind = spec.get("type", "")
+        if kind and kind not in ("file", "folder"):
+            raise ManifestError(f"setting '{name}': type must be 'file' or 'folder'")
+        out[str(name)] = {k: str(v) for k, v in spec.items() if k in ("label", "type", "description")}
+    return out
 
 
 def load_manifest(path: str | Path) -> ToolManifest:
@@ -169,9 +187,76 @@ def discover_manifests(folder: str | Path) -> tuple[list[ToolManifest], list[str
     return found, errors
 
 
+# ---- settings ({config.NAME}) ------------------------------------------------------
+
+_CONFIG_RE = re.compile(r"\{config\.(\w+)\}([/\\])?")
+
+
+@dataclass
+class ToolSetting:
+    """A local setting that tools read through `{config.NAME}` (a program or folder path)."""
+
+    name: str
+    label: str
+    kind: str  # "file" or "folder"
+    description: str = ""
+    used_by: list[ToolManifest] = field(default_factory=list)
+
+
+def _templates(manifest: ToolManifest) -> list[str]:
+    return [*manifest.executable.values(), manifest.command, *manifest.env.values()]
+
+
+def config_keys(manifest: ToolManifest) -> set[str]:
+    return {m.group(1) for t in _templates(manifest) for m in _CONFIG_RE.finditer(t)}
+
+
+def collect_settings(manifests: list[ToolManifest], saved: dict[str, Any] | None = None) -> list[ToolSetting]:
+    """Every setting the tools use (plus `saved` ones no tool uses), sorted by label.
+
+    Labels and types come from the manifests' `settings:` blocks; without one, a
+    placeholder followed by a path separator (`{config.snap_home}/bin/gpt`) is a
+    folder, anything else a program file."""
+    found: dict[str, ToolSetting] = {}
+    for m in manifests:
+        for t in _templates(m):
+            for match in _CONFIG_RE.finditer(t):
+                name = match.group(1)
+                s = found.get(name)
+                if s is None:
+                    s = found[name] = ToolSetting(name, name.replace("_", " ").capitalize(), "file")
+                if match.group(2):
+                    s.kind = "folder"
+                if m not in s.used_by:
+                    s.used_by.append(m)
+    for m in manifests:  # declared labels and types win over guesses
+        for name, spec in m.settings.items():
+            s = found.setdefault(name, ToolSetting(name, name.replace("_", " ").capitalize(), "file"))
+            s.label = spec.get("label") or s.label
+            s.kind = spec.get("type") or s.kind
+            s.description = spec.get("description") or s.description
+    for name in saved or {}:
+        found.setdefault(name, ToolSetting(name, name.replace("_", " ").capitalize(), "file"))
+    return sorted(found.values(), key=lambda s: s.label.lower())
+
+
+def tool_status(
+    manifest: ToolManifest, config: dict[str, Any], platform: str | None = None
+) -> tuple[bool, str]:
+    """(ok, message): can this tool be started with these settings on this computer?"""
+    config = {k: v for k, v in config.items() if v not in (None, "")}  # empty = not set
+    try:
+        exe = resolve_executable(manifest, config, platform)
+    except ManifestError as exc:
+        return False, str(exc)
+    if not os.path.isfile(exe):
+        return False, f"not found: {exe}"
+    return True, exe
+
+
 class _Config(SimpleNamespace):
     def __getattr__(self, name: str) -> Any:  # only called when missing
-        raise ManifestError(f"setting '{name}' is not set (QNodes > Settings > External tools)")
+        raise ManifestError(f"setting '{name}' is not set: QNodes toolbar › Settings")
 
 
 def resolve_executable(manifest: ToolManifest, config: dict[str, Any], platform: str | None = None) -> str:

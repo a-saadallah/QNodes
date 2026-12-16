@@ -27,6 +27,8 @@ outputs:
 command: >-
   -SILENT -AUTO_SAVE OFF -O {cloud} -SOR {knn} {sigma}
   -C_EXPORT_FMT LAS -SAVE_CLOUDS FILE {cleaned}
+settings:                            # optional: how the settings dialog shows cloudcompare_path
+  cloudcompare_path: { label: CloudCompare program, type: file }
 policy: manual                       # manual (default) or auto
 progress_regex: "(\\d+)%"            # optional: first group = percent
 success_codes: [0]                   # optional
@@ -37,8 +39,11 @@ version: 1                           # bump when behaviour changes (clears cache
 ## Fields
 
 - `executable`: a string (same on every OS) or a mapping with `windows`, `linux`, `macos`.
-  `{config.NAME}` is read from QGIS settings (`qnodes/tools/NAME`). A bare program name is
-  looked up on `PATH`.
+  `{config.NAME}` is read from QGIS settings (`qnodes/tools/NAME`); users set it in the QNodes
+  settings dialog (toolbar › ⚙ Settings). A bare program name is looked up on `PATH`.
+- `settings` (optional): how the dialog shows each `{config.NAME}` the pack uses:
+  `{NAME: {label, type: file|folder, description}}`. Without it, a placeholder followed by a
+  path separator (`{config.snap_home}/bin/gpt`) is shown as a folder, anything else as a program.
 - `inputs` / `outputs`: name → `{type, default, label, optional, format, min, max, choices}`.
   Types: `vector raster pointcloud mesh number integer bool string field crs extent file any`.
 - Data outputs (`vector raster pointcloud mesh file`) need a `format`. QNodes chooses the

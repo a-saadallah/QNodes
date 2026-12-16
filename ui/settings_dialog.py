@@ -1,0 +1,202 @@
+"""QNodes settings: where the external tools used by node packs are installed."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from qgis.gui import QgsFileWidget
+from qgis.PyQt.QtCore import Qt, QUrl
+from qgis.PyQt.QtGui import QDesktopServices
+from qgis.PyQt.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..core.manifest import ToolSetting, collect_settings, tool_status
+from ..core.registry import current_platform
+from ..qgis_nodes.tool_settings import save_tool_config, tool_config
+from .help import open_help
+
+OK_COLOR, BAD_COLOR, DIM_COLOR = "#3f9f3f", "#d04040", "#8a8a8a"
+
+
+def _mode(name: str):
+    """QgsFileWidget storage mode, on QGIS 3 (unscoped enums) and QGIS 4 (scoped)."""
+    return getattr(getattr(QgsFileWidget, "StorageMode", QgsFileWidget), name)
+
+
+class _Row:
+    def __init__(self, setting: ToolSetting, value: str) -> None:
+        self.setting = setting
+        self.widget = QgsFileWidget()
+        self.widget.setStorageMode(_mode("GetDirectory" if setting.kind == "folder" else "GetFile"))
+        if setting.kind == "file" and current_platform() == "windows":
+            self.widget.setFilter("Programs (*.exe *.bat *.cmd);;All files (*)")
+        self.widget.setDialogTitle(setting.label)
+        self.widget.setFilePath(value)
+        self.status = QLabel()
+        self.status.setMinimumWidth(110)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    @property
+    def value(self) -> str:
+        return self.widget.filePath().strip()
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, registry, parent=None, user_packs_dir: str | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("QNodes Settings")
+        self.resize(780, 460)
+        self.manifests = list(getattr(registry, "manifests", {}).values())
+        self.user_packs_dir = user_packs_dir
+        self.rows: dict[str, _Row] = {}
+
+        layout = QVBoxLayout(self)
+        title = QLabel("<b style='font-size:13pt'>External tools</b>")
+        intro = QLabel(
+            "Where the programs used by node packs are installed (SNAP, CloudCompare, …). "
+            "These paths stay on this computer: they are never saved in graphs or projects. "
+            "A tool that is not set shows a red badge with “not set” when it runs."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(intro)
+
+        self.grid_host = QWidget()
+        host_layout = QVBoxLayout(self.grid_host)
+        host_layout.setContentsMargins(0, 8, 0, 0)
+        self.grid = QGridLayout()
+        host_layout.addLayout(self.grid)
+        host_layout.addStretch(1)  # rows stay at the top
+        self.grid.setColumnStretch(1, 1)
+        self.grid.setHorizontalSpacing(10)
+        self.grid.setVerticalSpacing(4)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(self.grid_host)
+        layout.addWidget(scroll, 1)
+
+        saved = tool_config()
+        self._settings = collect_settings(self.manifests, saved)
+        for s in self._settings:
+            self._add_row(s, saved.get(s.name, ""))
+        self.empty = QLabel(
+            "No installed node pack needs a program path. Add node packs to get external tools."
+        )
+        self.empty.setStyleSheet(f"color: {DIM_COLOR};")
+        self.empty.setVisible(not self.rows)
+        layout.addWidget(self.empty)
+
+        tools = QHBoxLayout()
+        add = QPushButton("Add setting…")
+        add.setToolTip("For your own node packs: a name used as {config.NAME} in a manifest")
+        add.clicked.connect(self._add_custom)
+        folder = QPushButton("Open node-pack folder")
+        folder.setToolTip(user_packs_dir or "")
+        folder.setEnabled(bool(user_packs_dir))
+        folder.clicked.connect(self._open_packs_folder)
+        tools.addWidget(add)
+        tools.addWidget(folder)
+        tools.addStretch(1)
+        layout.addLayout(tools)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.Help
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        buttons.helpRequested.connect(lambda: open_help("external"))
+        layout.addWidget(buttons)
+
+    # ---- rows ---------------------------------------------------------------------------
+
+    def _add_row(self, setting: ToolSetting, value: str) -> None:
+        r = len(self.rows) * 2
+        row = _Row(setting, value)
+        name = QLabel(f"<b>{setting.label}</b>")
+        name.setToolTip(f"Setting name: {setting.name}  (used as {{config.{setting.name}}})")
+        used = ", ".join(m.label for m in setting.used_by) or "not used by any installed tool"
+        details = QLabel(f"{setting.description + '<br>' if setting.description else ''}Used by: {used}")
+        details.setWordWrap(True)
+        details.setStyleSheet(f"color: {DIM_COLOR};")
+        self.grid.addWidget(name, r, 0)
+        self.grid.addWidget(row.widget, r, 1)
+        self.grid.addWidget(row.status, r, 2)
+        self.grid.addWidget(details, r + 1, 1, 1, 2)
+        details.setContentsMargins(0, 0, 0, 10)
+        row.widget.fileChanged.connect(lambda *_: self._refresh_all())
+        self.rows[setting.name] = row
+        self._refresh(row)
+
+    def values(self) -> dict[str, str]:
+        return {name: row.value for name, row in self.rows.items()}
+
+    def check(self, name: str) -> tuple[bool | None, str]:
+        """(ok, message) for one setting with the values currently typed in.
+        ok is None when the setting is empty."""
+        row = self.rows[name]
+        if not row.value:
+            return None, "not set"
+        if not row.setting.used_by:
+            exists = os.path.isdir(row.value) if row.setting.kind == "folder" else os.path.isfile(row.value)
+            return exists, "found" if exists else "not found"
+        config = self.values()
+        problems = []
+        for m in row.setting.used_by:
+            ok, msg = tool_status(m, config)
+            if not ok:
+                problems.append(f"{m.label}: {msg}")
+        if problems:
+            return False, "\n".join(problems)
+        return True, "found"
+
+    def _refresh(self, row: _Row) -> None:
+        ok, msg = self.check(row.setting.name)
+        if ok is None:
+            row.status.setText(f"<span style='color:{DIM_COLOR}'>– not set</span>")
+        elif ok:
+            row.status.setText(f"<span style='color:{OK_COLOR}'>✓ found</span>")
+        else:
+            row.status.setText(f"<span style='color:{BAD_COLOR}'>✗ not found</span>")
+        row.status.setToolTip(msg)
+
+    def _refresh_all(self) -> None:
+        for row in self.rows.values():  # a tool may use several settings
+            self._refresh(row)
+
+    def _add_custom(self) -> None:
+        name, ok = QInputDialog.getText(self, "Add setting", "Name, as used in a manifest ({config.NAME}):")
+        name = (name or "").strip()
+        if not ok or not name:
+            return
+        if not re.fullmatch(r"\w+", name):
+            QMessageBox.warning(self, "Add setting", "Use letters, digits and _ only.")
+            return
+        if name in self.rows:
+            self.rows[name].widget.setFocus()
+            return
+        self._add_row(ToolSetting(name, name.replace("_", " ").capitalize(), "file"), "")
+        self.empty.hide()
+
+    def _open_packs_folder(self) -> None:
+        os.makedirs(self.user_packs_dir, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.user_packs_dir))
+
+    def accept(self) -> None:
+        save_tool_config(self.values())
+        super().accept()

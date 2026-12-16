@@ -267,6 +267,43 @@ broken = sorted({a for a in re.findall(r'href="#([^"]+)"', html) if "$" not in a
 assert not broken, f"help links to missing sections: {broken}"
 print("help ok")
 
+# --- settings dialog: external tool paths (the user's real settings are restored afterwards) ---
+import tempfile
+
+from qnodes.qgis_nodes.tool_settings import save_tool_config, tool_config
+from qnodes.ui.settings_dialog import SettingsDialog
+
+backup = tool_config()
+try:
+    save_tool_config({"snap_home": "", "cloudcompare_path": ""})
+    home = tempfile.mkdtemp(prefix="qnodes_snap_")
+    dlg = SettingsDialog(reg, None, os.path.join(home, "packs"))
+    assert {"snap_home", "cloudcompare_path"} <= set(dlg.rows), list(dlg.rows)
+    assert dlg.check("snap_home") == (None, "not set")
+    dlg.rows["snap_home"].widget.setFilePath(home)
+    pump()
+    ok, msg = dlg.check("snap_home")
+    assert ok is False and "not found" in msg, msg
+    os.makedirs(os.path.join(home, "bin"))
+    for name in ("gpt", "gpt.exe"):
+        open(os.path.join(home, "bin", name), "w").close()
+    dlg._refresh_all()
+    assert dlg.check("snap_home") == (True, "found")
+    assert "found" in dlg.rows["snap_home"].status.text()
+    if os.environ.get("QNODES_SCREENSHOT"):
+        dlg.show()
+        pump()
+        dlg.grab().save(os.environ["QNODES_SCREENSHOT"].replace(".png", "_settings.png"))
+    dlg.accept()
+    assert tool_config().get("snap_home") == home
+    dlg.deleteLater()
+    save_tool_config({"snap_home": ""})
+    assert "snap_home" not in tool_config()
+    print("settings dialog ok")
+finally:
+    save_tool_config({k: backup.get(k, "") for k in set(backup) | {"snap_home", "cloudcompare_path"}})
+assert tool_config() == backup
+
 dock.shutdown()
 QgsProject.instance().clear()
 

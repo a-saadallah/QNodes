@@ -90,6 +90,7 @@ class NodeType:
 class NodeRegistry:
     def __init__(self) -> None:
         self._types: dict[str, NodeType] = {}
+        self.manifests: dict[str, Any] = {}  # tool node id -> ToolManifest (for the settings dialog)
 
     def register(self, node_type: NodeType, replace: bool = False) -> None:
         if node_type.id in self._types and not replace:

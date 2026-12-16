@@ -14,7 +14,8 @@ Nothing is written to disk until you export.
   viewers already on the map, comes from the cache. A new graph starts with a Viewer and an
   Export node; Export writes files only with Run full
 - External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) become nodes
-  with a small YAML file. See [docs/node-packs.md](docs/node-packs.md)
+  with a small YAML file. See [docs/node-packs.md](docs/node-packs.md). Where the programs
+  are installed is set once in the settings dialog (toolbar › ⚙ Settings)
 - QGIS 3.28+ and QGIS 4 · Windows, Linux, macOS
 
 ![QNodes editor](docs/images/editor.png)
