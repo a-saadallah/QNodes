@@ -1114,6 +1114,67 @@ assert share.lineEdit().width() > 40, share.lineEdit().width()
 host.deleteLater()
 print("sample box ok")
 
+# --- full screen and a floating window that can be maximized (second screens) ---
+from qgis.PyQt.QtWidgets import QMainWindow  # noqa: E402
+
+win = QMainWindow()
+win.setCentralWidget(QWidget())
+win.resize(1000, 700)
+fdock = QNodesDock(None, reg, win)
+win.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, fdock)
+win.show()
+pump()
+assert not fdock.isFloating() and not fdock.is_full_screen()
+fdock.toggle_full_screen()
+pump()
+assert fdock.isFloating() and fdock.isFullScreen(), (fdock.isFloating(), fdock.windowState())
+assert fdock.windowType() == Qt.WindowType.Window
+assert fdock.full_screen_btn.isChecked()
+fdock.toggle_full_screen()
+pump()
+assert not fdock.isFloating() and not fdock.is_full_screen() and not fdock.full_screen_btn.isChecked()
+
+
+def press(widget, k):
+    app.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+    pump(3)
+
+
+fdock.view.setFocus()
+press(fdock.view, Qt.Key.Key_F11)
+assert fdock.isFullScreen(), "F11 in the editor"
+press(fdock.view, Qt.Key.Key_Escape)
+assert not fdock.is_full_screen() and not fdock.isFloating(), "Esc leaves full screen"
+
+fdock.setFloating(True)  # floated by hand: a real window with a maximize button
+pump()
+assert fdock.windowType() == Qt.WindowType.Window, fdock.windowFlags()
+assert fdock.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint
+assert fdock.parentWidget() is win  # still owned by QGIS
+fdock.showMaximized()
+pump()
+assert fdock.isMaximized()
+fdock.showNormal()
+fdock.toggle_full_screen()  # from floating: back to the same floating window
+pump()
+assert fdock.isFullScreen()
+fdock.toggle_full_screen()
+pump()
+assert fdock.isFloating() and not fdock.isFullScreen()
+assert fdock._dock_back_action.isVisible()  # shown while floating
+fdock.dock_back()
+pump()
+assert not fdock.isFloating() and fdock.windowType() != Qt.WindowType.Window
+assert not fdock._dock_back_action.isVisible()
+fdock.toggle_full_screen()  # Dock back from full screen
+pump()
+fdock.dock_back()
+pump()
+assert not fdock.isFloating() and not fdock.is_full_screen()
+fdock.shutdown()
+win.close()
+print("full screen ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

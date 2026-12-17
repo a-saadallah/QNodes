@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import math
 
-from qgis.PyQt.QtCore import QPoint, QPointF, QRectF, Qt
+from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, QLabel, QMenu, QMessageBox
 
@@ -31,7 +31,8 @@ Ctrl+G · Ctrl+Alt+G             group selected · ungroup
 Double-click group / Tab · U    edit group · back out (up)
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
-Esc                             stop the running graph
+F11                             full screen (on the screen it is on)
+Esc                             stop the running graph · leave full screen
 F1                              help (symbols, shortcuts, everything)
 Ctrl+Z · Ctrl+Shift+Z           undo · redo
 Middle-drag / Alt+drag · wheel  pan · zoom"""
@@ -42,6 +43,7 @@ class GraphView(QGraphicsView):
         super().__init__(scene, parent)
         self.gscene = scene
         self.stop_requested = None  # set by the dock: Esc stops a run; returns True when it did
+        self.full_screen_requested = None  # set by the dock: F11
         scene.search_opener = self._open_link_search
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing
@@ -316,6 +318,17 @@ class GraphView(QGraphicsView):
 
     # ---- keyboard --------------------------------------------------------------------
 
+    def event(self, event) -> bool:
+        # F11 is QGIS' own full screen; while the editor has focus it means the editor's.
+        if (
+            event.type() == QEvent.Type.ShortcutOverride
+            and event.key() == Qt.Key.Key_F11
+            and self.full_screen_requested is not None
+        ):
+            event.accept()
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if self.gscene.focusItem() is not None:  # typing in an inline editor
             super().keyPressEvent(event)
@@ -362,6 +375,8 @@ class GraphView(QGraphicsView):
             self.frame()
         elif key == Qt.Key.Key_F1:
             open_help()
+        elif key == Qt.Key.Key_F11 and self.full_screen_requested is not None:
+            self.full_screen_requested()
         elif key == Qt.Key.Key_F and not ctrl:
             self.frame(only_selected=True)
         elif key == Qt.Key.Key_Escape and self.stop_requested is not None and self.stop_requested():

@@ -139,6 +139,10 @@ Both are versioned from day one because other people will write graphs and packs
   `QgsProcessingParametersWidget` there (`ui/params_dialog.py`). Its field mapping widgets
   crash if the project is cleared while they exist, so parameter dialogs are deleted at once.
 - `QAction` comes from `QtGui` (Qt6), with a `QtWidgets` fallback (Qt5).
+- A floating dock is a Qt tool window (no maximize, no Windows snap). The editor turns itself into a
+  normal window owned by QGIS once the mouse is released (`CustomizeWindowHint`, or Windows greys out
+  maximize). Qt does not lay out the main window again when a dock floated from code is docked back
+  (it stays at its floating place, invisible), so `_relayout_main` re-applies the layout.
 - Point cloud *sampling* uses the PDAL Processing algorithms, which need QGIS 3.32+.
 
 ## Roadmap

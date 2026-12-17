@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Full screen: the editor fills the screen it is on -->
+  <rect x="9" y="10" width="14" height="12" rx="2" fill="#5b8fdc" stroke="#2a4a7d" stroke-width="1"/>
+  <g fill="none" stroke="#e8e8e8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 10 V3 H10"/>
+    <path d="M22 3 H29 V10"/>
+    <path d="M29 22 V29 H22"/>
+    <path d="M10 29 H3 V22"/>
+  </g>
+</svg>

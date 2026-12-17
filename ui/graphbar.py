@@ -16,6 +16,8 @@ def icon(name: str):
 
 PLUGIN_ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon.svg")
 TOOL_ICON = os.path.join(os.path.dirname(__file__), "export_tool.svg")
+FULL_SCREEN_ICON = os.path.join(os.path.dirname(__file__), "full_screen.svg")
+EXIT_FULL_SCREEN_ICON = os.path.join(os.path.dirname(__file__), "exit_full_screen.svg")
 
 
 def plugin_icon() -> QIcon:
@@ -26,6 +28,11 @@ def plugin_icon() -> QIcon:
 def tool_icon() -> QIcon:
     """Export graph as Processing tool: nodes feeding a gear."""
     return QIcon(TOOL_ICON)
+
+
+def full_screen_icon(on: bool = False) -> QIcon:
+    """Full screen (corners out); `on`: leave full screen (corners in)."""
+    return QIcon(EXIT_FULL_SCREEN_ICON if on else FULL_SCREEN_ICON)
 
 
 class GraphBar(QWidget):

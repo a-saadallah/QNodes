@@ -9,9 +9,10 @@ import time
 from dataclasses import dataclass
 
 from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
-from qgis.PyQt.QtCore import QSize, Qt, QTimer, pyqtSlot
+from qgis.PyQt.QtCore import QRect, QSize, Qt, QTimer, pyqtSlot
 from qgis.PyQt.QtGui import QKeySequence
 from qgis.PyQt.QtWidgets import (
+    QApplication,
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
@@ -20,6 +21,7 @@ from qgis.PyQt.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMainWindow,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -45,7 +47,7 @@ from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from ..qgis_nodes.style_nodes import STYLE_TYPES
 from ..qgis_nodes.tool_settings import tool_config
 from . import theme
-from .graphbar import GraphBar, icon, plugin_icon, tool_icon
+from .graphbar import GraphBar, full_screen_icon, icon, plugin_icon, tool_icon
 from .help import open_help
 from .scene import GraphScene
 from .task import GraphTask
@@ -57,6 +59,7 @@ GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group
 PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
+FULL_SCREEN_TIP = "Full screen (F11): the editor fills the screen it is on. Esc or F11 to leave."
 
 SAMPLING_LABELS = [
     (SamplingMode.REGION, "Preview region"),
@@ -101,6 +104,8 @@ class QNodesDock(QDockWidget):
         self.active: GraphTab | None = None
         self._switching = False
         self._unseen_errors = 0
+        # Before full screen: was the dock docked, and the floating window's place. None: not full screen.
+        self._before_full: tuple[bool, QRect] | None = None
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -109,6 +114,7 @@ class QNodesDock(QDockWidget):
 
         self._build_ui()
         self._add_tab(workspace.next_default_name([]), Graph(registry))
+        self.topLevelChanged.connect(self._floating_changed)
 
     # =========================================================================
     # UI
@@ -138,6 +144,7 @@ class QNodesDock(QDockWidget):
         self._blank_scene = GraphScene(self.registry, parent=self)  # shown only while tabs are rebuilt
         self.view = GraphView(self._blank_scene)
         self.view.stop_requested = self._escape
+        self.view.full_screen_requested = self.toggle_full_screen
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("QNodesLog")
         self.log_view.setReadOnly(True)
@@ -238,6 +245,12 @@ class QNodesDock(QDockWidget):
         )
         self.tool_btn.setIcon(tool_icon())
         self.tool_btn.clicked.connect(lambda: self.export_tool(self.graph_bar.current()))
+        self.full_screen_btn = self._tool_button("", None, FULL_SCREEN_TIP, "QNodesFullScreen")
+        self.full_screen_btn.setIcon(full_screen_icon())
+        self.full_screen_btn.setCheckable(True)
+        self.full_screen_btn.clicked.connect(lambda *_: self.toggle_full_screen())
+        self.dock_back_btn = self._tool_button("", "mDockify.svg", "Dock back into QGIS", "QNodesDockBack")
+        self.dock_back_btn.clicked.connect(self.dock_back)
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
         )
@@ -260,6 +273,9 @@ class QNodesDock(QDockWidget):
         bar.addWidget(spacer)
         bar.addWidget(self.tool_btn)
         bar.addWidget(self.frame_btn)
+        self._dock_back_action = bar.addWidget(self.dock_back_btn)
+        self._dock_back_action.setVisible(False)
+        bar.addWidget(self.full_screen_btn)
         bar.addWidget(self.settings_btn)
         bar.addWidget(self.help_btn)
 
@@ -982,9 +998,99 @@ class QNodesDock(QDockWidget):
 
     def _escape(self) -> bool:
         if self.task is None or self.task.isCanceled():
+            if self.is_full_screen():
+                self.toggle_full_screen()
+                return True
             return False
         self.cancel()
         return True
+
+    # =========================================================================
+    # Floating window and full screen
+    # =========================================================================
+
+    def _floating_changed(self, floating: bool) -> None:
+        self._dock_back_action.setVisible(floating)
+        if floating:
+            self._as_window()
+        else:
+            QTimer.singleShot(0, self._relayout_main)
+
+    def _relayout_main(self) -> None:
+        """Qt docks a dock that was floated from code (float button, title double-click, ours) without
+        laying out the main window again: the dock stays at its old floating place until QGIS is
+        resized. Applying the main window's layout again puts it where it belongs."""
+        main = self.parentWidget()
+        if self.isFloating() or not isinstance(main, QMainWindow) or main.layout() is None:
+            return
+        layout = main.layout()
+        geometry = layout.geometry()
+        layout.setGeometry(QRect())
+        layout.setGeometry(geometry)
+        self.raise_()  # the current tab when it shares its place with other panels
+
+    def dock_back(self) -> None:
+        """Back into QGIS from a floating or full screen window."""
+        if self._before_full is not None:
+            self._before_full = (True, self._before_full[1])
+            self.toggle_full_screen()
+            return
+        self.setFloating(False)
+        self._relayout_main()
+
+    def _as_window(self) -> None:
+        """A floating dock is a Qt tool window: no maximize button, Windows snap ignores it. Make it a
+        normal window (still owned by QGIS, so it stays above it) that can be maximized on any screen.
+        Waits for the mouse: changing the window while it is dragged would drop the drag."""
+        if not self.isFloating() or self.windowType() == Qt.WindowType.Window:
+            return
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            QTimer.singleShot(150, self._as_window)
+            return
+        geometry = self.geometry()
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.CustomizeWindowHint  # without it Windows greys out the maximize button
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinMaxButtonsHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.setGeometry(geometry)
+        self.show()
+
+    def is_full_screen(self) -> bool:
+        return self._before_full is not None
+
+    def toggle_full_screen(self) -> None:
+        """F11 / toolbar: the editor fills the screen it is on; again (or Esc) puts it back."""
+        if self._before_full is None:
+            docked = not self.isFloating()
+            centre = self.mapToGlobal(self.rect().center())
+            self._before_full = (docked, self.geometry())
+            if docked:
+                self.setFloating(True)
+            self._as_window()
+            if docked:  # stay on the screen the dock was on
+                screen = QApplication.screenAt(centre) or self.screen()
+                self.setGeometry(screen.availableGeometry().adjusted(40, 40, -40, -40))
+            self.showFullScreen()
+            self.raise_()
+            self.activateWindow()
+        else:
+            docked, geometry = self._before_full
+            self._before_full = None
+            self.showNormal()
+            if docked:
+                self.setFloating(False)
+                self._relayout_main()
+            else:
+                self.setGeometry(geometry)
+        on = self._before_full is not None
+        self.full_screen_btn.setChecked(on)
+        self.full_screen_btn.setIcon(full_screen_icon(on))
+        self.full_screen_btn.setToolTip("Leave full screen (F11 or Esc)" if on else FULL_SCREEN_TIP)
+        self.view.setFocus()
 
     def _node_name(self, task: GraphTask, node_id: str | None) -> str:
         node = task.graph.nodes.get(node_id) if node_id else None

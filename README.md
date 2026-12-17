@@ -63,6 +63,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit. Or drag an unconnected node onto a link to insert it (Alt: just move); the nodes after it slide right to make room |
 | No overlapping nodes | Drop or add a node on top of others and they slide out of the way; pasted nodes land in free space (Settings › *Make room for nodes*) |
 | Cut links | **Ctrl + right-drag** across them |
+| Full screen, second screen | <img src="ui/full_screen.svg" width="16" alt=""> button or **F11**: the editor fills the screen it is on (**F11**/**Esc** puts it back). Floated, the editor is a normal window you can maximize or snap on any screen; *Dock back* in the toolbar returns it to QGIS |
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
 | See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |
 | Style and label results | **Style** and **Labels** nodes before the Viewer/Export: click *Edit style…* / *Edit labels…* for QGIS's own dialogs, or use a `.qml`/`.sld` file. Export saves the style (inside a GeoPackage, else a `.qml` beside the file). Quick nodes with plain fields: **Single colour**, **Categorized**, **Graduated**, **Raster colours**, **Simple labels**. Your own styling of preview layers is kept between runs |
