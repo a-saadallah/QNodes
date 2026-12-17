@@ -124,3 +124,54 @@ def test_input_hook_and_resources(registry):
     )
     assert r["total"].outputs["value"] == 1100
     assert len(seen) == 2  # one per link
+
+
+def test_nodes_that_make_data_are_sampled_in_previews(registry):
+    """A node without inputs that makes a layer (random points) is sampled like a layer input;
+    the preview tag shows only on data that really comes from a sample."""
+    from qnodes.core import NodeType, SocketDef, SocketType
+
+    registry.register(
+        NodeType(
+            "test.make",
+            "Make",
+            "Test",
+            [SocketDef("count", SocketType.INTEGER, default=200)],
+            [SocketDef("features", SocketType.VECTOR)],
+            lambda ctx, inp: {"features": list(range(inp["count"]))},
+        )
+    )
+    registry.register(
+        NodeType(
+            "test.number",
+            "Number",
+            "Test",
+            [],
+            [SocketDef("value", SocketType.NUMBER)],
+            lambda c, i: {"value": 1},
+        )
+    )
+    seen = []
+
+    def sampler(ctx, node_type, outputs):
+        seen.append(node_type.id)
+        return {"features": outputs["features"][: ctx.sampling.first_n]}
+
+    first10 = SamplingSettings(mode=SamplingMode.FIRST_N, first_n=10)
+    g = Graph(registry)
+    g.add_node("test.make", id="make")
+    g.add_node("test.total", id="total")
+    g.add_node("test.number", id="num")
+    g.connect("make", "features", "total", "features")
+    eng = Engine(registry)
+
+    r = eng.evaluate(g, mode=RunMode.PREVIEW, sampling=first10)  # no sampler: data stays whole
+    assert len(r["make"].outputs["features"]) == 200 and r["make"].sampling_label == ""
+
+    registry.output_sampler = sampler
+    r = Engine(registry).evaluate(g, mode=RunMode.PREVIEW, sampling=first10)
+    assert len(r["make"].outputs["features"]) == 10 and seen == ["test.make"]
+    assert r["make"].sampling_label == r["total"].sampling_label == "PREVIEW first 10"
+    assert r["num"].sampling_label == ""  # nothing sampled there
+    full = Engine(registry).evaluate(g, mode=RunMode.FULL)
+    assert len(full["make"].outputs["features"]) == 200 and seen == ["test.make"]

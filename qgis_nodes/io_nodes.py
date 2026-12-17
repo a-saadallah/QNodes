@@ -164,6 +164,30 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
     return _tag(QgsPointCloudLayer(out["OUTPUT"], layer.name(), "pdal"), s, layer.name())
 
 
+def sample_outputs(ctx: NodeContext, node_type: NodeType, outputs: dict[str, Any]) -> dict[str, Any]:
+    """Preview sample of what a node without inputs made (random points, grids, ...):
+    the same sampling a layer input applies, so previews stay small however the data starts."""
+    samplers = {T.VECTOR: (QgsVectorLayer, sample_vector), T.RASTER: (QgsRasterLayer, sample_raster)}
+    samplers[T.POINTCLOUD] = (QgsPointCloudLayer, sample_pointcloud)
+
+    def one(value: Any, stype: SocketType) -> Any:
+        if isinstance(value, (list, tuple)):
+            return [one(v, stype) for v in value]
+        cls, sampler = samplers[stype]
+        if isinstance(value, str) and value:
+            try:
+                value = _resolve_layer(value, cls, ctx)  # a result written to a file
+            except ValueError:
+                return value
+        return sampler(value, ctx.sampling, ctx) if isinstance(value, cls) else value
+
+    out = dict(outputs)
+    for o in node_type.outputs:
+        if o.type in samplers and out.get(o.name) is not None:
+            out[o.name] = one(out[o.name], o.type)
+    return out
+
+
 # ---- node types ---------------------------------------------------------------
 
 

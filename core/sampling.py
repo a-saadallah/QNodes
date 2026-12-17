@@ -1,6 +1,7 @@
 """Partial-data ("preview") sampling.
 
-Sampling is applied only at source nodes (layer inputs). Downstream nodes
+Sampling is applied where data enters: layer inputs, and nodes that make data
+without inputs (random points; see NodeRegistry.output_sampler). Downstream nodes
 receive smaller data and need no special handling. The sampling settings are
 part of every node's cache key, so preview and full results never mix.
 """

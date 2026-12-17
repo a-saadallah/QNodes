@@ -81,5 +81,21 @@ print(f"region preview of dense data: {n_region} of 1000")
 assert 90 <= n_region <= 160, n_region
 del region, dense
 
+# A node that makes data without inputs (random points) is sampled too.
+g3 = Graph(registry)
+g3.add_node(
+    "native:randompointsinextent",
+    id="rp",
+    values={"EXTENT": "0,1000,0,1000 [EPSG:3857]", "POINTS_NUMBER": 200, "TARGET_CRS": "EPSG:3857"},
+)
+first10 = SamplingSettings(mode=SamplingMode.FIRST_N, first_n=10)
+made = engine.evaluate(g3, mode=RunMode.PREVIEW, sampling=first10)["rp"]
+assert made.status == Status.OK, made.error
+assert made.outputs["OUTPUT"].featureCount() == 10 and made.sampling_label == "PREVIEW first 10"
+made = engine.evaluate(g3, mode=RunMode.FULL)["rp"]
+assert made.outputs["OUTPUT"].featureCount() == 200 and made.sampling_label == ""
+print("random points: 10 in preview, 200 in full")
+del made
+
 app.exitQgis()
 print("OK")

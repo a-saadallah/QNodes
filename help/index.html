@@ -466,7 +466,8 @@ only Export writes files, and only where you tell it to.</div>
 <section id="sampling" data-title="Preview sampling">
 <h2><span class="n">8</span>Preview sampling</h2>
 <p>Previews work on a part of the data so you can try things quickly on big datasets. The sample is taken where the data enters
-the graph (the layer input nodes), so every node downstream works on less data. Choose the mode and size in the toolbar.</p>
+the graph: at the layer input nodes, and at nodes that make data without any input (e.g. <i>Random points in extent</i>,
+<i>Create grid</i>). Every node downstream works on less data, and the orange tag shows on the nodes whose data comes from a sample. Choose the mode and size in the toolbar.</p>
 <table>
   <tr><th style="width:150px">Mode</th><th>Vector</th><th>Raster</th><th>Point cloud</th></tr>
   <tr><td><b>Preview region</b></td><td>Features inside a box around the centre of the data, just big enough to hold the chosen share of the features.</td><td>Clipped to a box covering the chosen share of the area.</td><td>Points inside the box.</td></tr>

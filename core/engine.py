@@ -23,6 +23,10 @@ from typing import Any, Callable
 from .graph import Graph
 from .registry import NodeContext, NodeRegistry, RunPolicy
 from .sampling import SamplingSettings
+from .sockets import SocketType
+
+# Outputs a preview sample can be taken of.
+LAYER_SOCKETS = {SocketType.VECTOR, SocketType.RASTER, SocketType.POINTCLOUD}
 
 
 class RunMode(str, Enum):
@@ -135,6 +139,8 @@ class Engine:
 
         results: dict[str, NodeResult] = {}
         hashes: dict[str, str] = {}
+        sampled: set[str] = set()  # nodes whose data is (based on) a preview sample
+        sample_outputs = self.registry.output_sampler if is_preview else None
         canceled = False
 
         order = graph.topological_order(targets)
@@ -206,6 +212,21 @@ class Engine:
                 results[node_id] = NodeResult(Status.ERROR, error=f"Please set: {', '.join(missing)}")
                 continue
 
+            # Preview data comes from layer inputs, and from nodes that make data out of
+            # nothing (random points, grids): their layer outputs are sampled after the run.
+            samples_here = is_preview and (
+                (node_type.is_source and not inputs.get("ignore_sampling"))
+                or (
+                    sample_outputs is not None
+                    and not incoming
+                    and not node_type.is_output
+                    and any(o.type in LAYER_SOCKETS for o in node_type.outputs)
+                )
+            )
+            if samples_here or any(l.from_node in sampled for l in graph.incoming(node_id)):
+                sampled.add(node_id)
+            label = sampling.label() if node_id in sampled else ""
+
             key = hashlib.sha256(
                 _stable(
                     {
@@ -226,12 +247,12 @@ class Engine:
                     cached[0],
                     seconds=cached[1],
                     cache_key=key,
-                    sampling_label=sampling.label(),
+                    sampling_label=label,
                 )
                 continue
 
             if unchanged.get(node_id) == key:
-                results[node_id] = NodeResult(Status.CACHED, cache_key=key, sampling_label=sampling.label())
+                results[node_id] = NodeResult(Status.CACHED, cache_key=key, sampling_label=label)
                 continue
 
             if node_type.full_only and is_preview:
@@ -251,9 +272,7 @@ class Engine:
 
             if node.muted:
                 outputs = self._bypass(node_type, inputs)
-                results[node_id] = NodeResult(
-                    Status.OK, outputs, cache_key=key, sampling_label=sampling.label()
-                )
+                results[node_id] = NodeResult(Status.OK, outputs, cache_key=key, sampling_label=label)
                 continue
 
             ctx = NodeContext(
@@ -282,12 +301,19 @@ class Engine:
                 canceled = True
                 results[node_id] = NodeResult(Status.CANCELED)
                 continue
+            if samples_here and not node_type.is_source:
+                try:
+                    outputs = sample_outputs(ctx, node_type, outputs)
+                except Exception as exc:
+                    error = f"Could not take the preview sample: {type(exc).__name__}: {exc}"
+                    results[node_id] = NodeResult(Status.ERROR, error=error, cache_key=key)
+                    continue
             seconds = time.perf_counter() - start
             self.failures.pop(key, None)
             if node_type.cache:
                 self.cache.put(key, outputs, seconds)
             results[node_id] = NodeResult(
-                Status.OK, outputs, seconds=seconds, cache_key=key, sampling_label=sampling.label()
+                Status.OK, outputs, seconds=seconds, cache_key=key, sampling_label=label
             )
 
         report(previous)

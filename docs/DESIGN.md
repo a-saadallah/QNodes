@@ -64,8 +64,9 @@ to `manual`; the user can override per node.
 
 ## Sampling ("Preview %")
 
-Sampling happens **only in layer input nodes**. Everything downstream just receives smaller
-layers, including external tools.
+Sampling happens where data enters the graph: in layer input nodes, and on the layer outputs of
+nodes without any links in (random points, grids; `NodeRegistry.output_sampler`). Everything
+downstream just receives smaller layers, including external tools.
 
 | Mode | Vector | Raster | Point cloud | Use for |
 |---|---|---|---|---|

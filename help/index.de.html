@@ -470,7 +470,8 @@ nur der Export schreibt Dateien, und nur dorthin, wo ihr es festlegt.</div>
 <section id="sampling" data-title="Stichproben">
 <h2><span class="n">8</span>Stichproben für die Vorschau</h2>
 <p>Vorschauen arbeiten mit einem Teil der Daten, damit ihr auch bei großen Datensätzen schnell ausprobieren könnt. Die Stichprobe wird dort gezogen,
-wo die Daten in den Graphen kommen (an den Layer-Eingabe-Nodes), sodass jeder Node danach mit weniger Daten arbeitet. Modus und Größe wählt
+wo die Daten in den Graphen kommen: an den Layer-Eingabe-Nodes und an Nodes, die Daten ohne Eingabe erzeugen (z. B. <i>Random points in extent</i>,
+<i>Create grid</i>). Jeder Node danach arbeitet mit weniger Daten; das orange Etikett zeigt sich an den Nodes, deren Daten aus einer Stichprobe stammen. Modus und Größe wählt
 ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
 <table>
   <tr><th style="width:150px">Modus</th><th>Vektor</th><th>Raster</th><th>Punktwolke</th></tr>
