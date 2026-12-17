@@ -17,7 +17,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core.graphtool import Plan, node_label
-from .graphbar import plugin_icon
+from .graphbar import tool_icon
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -59,7 +59,7 @@ class ExportToolDialog(QDialog):
         super().__init__(parent)
         saved = saved or {}
         self.setWindowTitle("Export graph as Processing tool")
-        self.setWindowIcon(plugin_icon())
+        self.setWindowIcon(tool_icon())
         self.resize(640, 520)
         layout = QVBoxLayout(self)
         intro = QLabel(

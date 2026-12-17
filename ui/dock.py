@@ -45,7 +45,7 @@ from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from ..qgis_nodes.style_nodes import STYLE_TYPES
 from ..qgis_nodes.tool_settings import tool_config
 from . import theme
-from .graphbar import GraphBar, icon, plugin_icon
+from .graphbar import GraphBar, icon, plugin_icon, tool_icon
 from .help import open_help
 from .scene import GraphScene
 from .task import GraphTask
@@ -236,7 +236,7 @@ class QNodesDock(QDockWidget):
             "Export this graph as a Processing tool (Processing Toolbox › QNodes)",
             "QNodesToolExport",
         )
-        self.tool_btn.setIcon(plugin_icon())
+        self.tool_btn.setIcon(tool_icon())
         self.tool_btn.clicked.connect(lambda: self.export_tool(self.graph_bar.current()))
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"

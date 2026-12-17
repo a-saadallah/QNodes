@@ -230,6 +230,7 @@ try:
         dialog.check("buf", "DISTANCE", "Distance")
         return True
 
+    assert not dock.tool_btn.icon().isNull()
     tool_id = dock.export_tool(dock.graph_bar.current(), ask=ask)
     assert seen["names"] == ["pts", "Buffers", "Centres"], seen
     assert tool_id == f"{PROVIDER_ID}:buffer_and_centres", tool_id

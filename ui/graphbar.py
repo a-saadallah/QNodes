@@ -15,11 +15,17 @@ def icon(name: str):
 
 
 PLUGIN_ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon.svg")
+TOOL_ICON = os.path.join(os.path.dirname(__file__), "export_tool.svg")
 
 
 def plugin_icon() -> QIcon:
     """The QNodes icon (icon.svg; icon.png is the same at 64 px, for the Plugin Manager)."""
     return QIcon(PLUGIN_ICON)
+
+
+def tool_icon() -> QIcon:
+    """Export graph as Processing tool: nodes feeding a gear."""
+    return QIcon(TOOL_ICON)
 
 
 class GraphBar(QWidget):
@@ -113,7 +119,7 @@ class GraphBar(QWidget):
             icon("mActionFileSaveAs.svg"), "Export graph…", lambda: self.exportRequested.emit(which())
         )
         tool = menu.addAction(
-            plugin_icon(), "Export as Processing tool…", lambda: self.toolRequested.emit(which())
+            tool_icon(), "Export as Processing tool…", lambda: self.toolRequested.emit(which())
         )
         menu.addSeparator()
         delete = menu.addAction(
