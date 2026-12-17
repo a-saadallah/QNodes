@@ -150,6 +150,23 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Thread-safe runs: each run gets its own copies of project layers; results are
       handed between threads explicitly; runs never overlap (see `qgis_nodes/runtime.py`)
 
+**Phase 1b: everyday use** (added while the team started using it)
+- [x] Runs only what feeds a Viewer or Export; unchanged nodes are never re-run
+- [x] Several graphs per project (tabs), import/export `.qgn`, redesigned dock
+- [x] Progress for the whole run and each node; Stop is safe at any moment
+- [x] Preview samples the chosen share of the features; data made by nodes without inputs
+      (random points, grids) is sampled too
+- [x] Built-in help in English and German (F1), settings dialog, plugin icon
+- [x] Styling, step 1: Style and Labels nodes with QGIS's own dialogs, preview styling kept,
+      styles saved on export
+- [x] Styling, step 2: quick nodes: Single colour, Categorized, Graduated, Raster colours,
+      Simple labels
+- [x] Export: Format field and file types; QGIS's own *Save Vector/Raster Layer as…* dialogs
+      stored in the node; safe staged writing
+- [x] Drop a node onto a link to insert it; add-node search grouped by topic
+- [ ] Checked by hand on QGIS 4 (Qt6), Linux and macOS (CI runs the tests on Linux with
+      QGIS 3.28, 3.40 and the latest image)
+
 **Phase 2: vector power**
 - [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)
 - [ ] Node groups (collapse subgraph, exposed inputs), reusable group library
@@ -158,10 +175,11 @@ Both are versioned from day one because other people will write graphs and packs
 
 **Phase 3: external tools**
 - [x] Manifest format, per-OS executables, safe command building, output streaming
-- [ ] Settings dialog for tool paths, trust prompt for graphs using external tools
+- [x] Settings dialog for tool paths
+- [ ] Trust prompt for graphs using external tools
 - [ ] Node packs: WhiteboxTools, PDAL CLI, GDAL extras, CloudCompare
 
 **Phase 4: remote sensing and isolation**
-- [ ] SNAP pack + gpt graph compilation
+- [ ] SNAP pack + gpt graph compilation (one example manifest so far: `nodepacks/snap`)
 - [ ] Per-pack Python environments
 - [ ] Node pack manager (install from zip / git URL)
