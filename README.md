@@ -54,10 +54,10 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 |---|---|
 | Several graphs | Tabs above the editor: **+** adds one, double-click renames, drag to reorder, right-click or *Graphs* to duplicate, delete, import or export (`.qgn`). All graphs are saved in the QGIS project |
 | Run | **Run preview** (**Ctrl+Enter**) · **Run full** (**Ctrl+Shift+Enter**) · **Live** re-runs after every change · **Stop** (**Esc**): safe at any moment, finished nodes are kept, exports never leave half-written files, external tools end with their child processes |
-| Add a node | **Shift+A**, **Tab**, double-click the canvas, or **Add node** |
+| Add a node | **Shift+A**, **Tab**, double-click the canvas, or **Add node**: type to search or browse the groups (Vector, Raster, Style, …) |
 | Add a layer | Drag it from the QGIS *Layers* panel onto the canvas |
 | Connect | Drag from a socket to another socket. Drag out of a connected input to detach |
-| Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit |
+| Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit. Or drag an unconnected node onto a link to insert it (Alt: just move) |
 | Cut links | **Ctrl + right-drag** across them |
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
 | See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |

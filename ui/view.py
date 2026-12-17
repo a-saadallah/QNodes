@@ -20,6 +20,7 @@ SHORTCUTS = """\
 Shift+A / Tab / double-click   add node
 Drag socket → socket            connect (drag from an input to detach)
 Drop a link on empty space      add a fitting node
+Drag a node onto a link         insert it (hold Alt: just move)
 Ctrl + right-drag               cut links
 Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste

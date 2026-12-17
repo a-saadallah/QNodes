@@ -11,7 +11,7 @@ import copy
 import uuid
 from typing import Any, Callable
 
-from qgis.PyQt.QtCore import QPointF, QRectF, pyqtSignal
+from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QPainterPath
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
@@ -96,6 +96,9 @@ class GraphScene(QGraphicsScene):
         self._pending: dict | None = None  # snapshot taken by begin_edit()
         self._drag: dict[str, Any] | None = None  # link drag state
         self._moved = False
+        # A node dragged onto a link: (node id, link, input name, output name), shown highlighted.
+        self._insert: tuple[str, Link, str, str] | None = None
+        self._mouse_drag = self._alt = False  # set while a mouse move is handled
         self._viewer_cycle: dict[str, int] = {}
         self.search_opener: Callable[..., None] | None = None  # set by the view
         # What each node output looked like in the last run (fields, bands, ...):
@@ -130,6 +133,7 @@ class GraphScene(QGraphicsScene):
 
     def _rebuild(self) -> None:
         self._drag = None
+        self._insert = None
         self.clear()
         self.node_items.clear()
         self.link_items.clear()
@@ -187,6 +191,94 @@ class GraphScene(QGraphicsScene):
         for link, li in self.link_items.items():
             if nid in (link.from_node, link.to_node):
                 li.update_path()
+        self._find_insert(item)
+
+    # ---- dropping a node onto a link ---------------------------------------------------
+
+    def insert_sockets(self, node_id: str, link: Link) -> tuple[str, str] | None:
+        """The input and output of a node that fit into `link` (source -> input,
+        output -> target), or None. Same types are preferred over generic ones."""
+        node = self.graph.nodes.get(node_id)
+        src_node, dst_node = self.graph.nodes.get(link.from_node), self.graph.nodes.get(link.to_node)
+        if node is None or src_node is None or dst_node is None or node.type_id not in self.registry:
+            return None
+        if src_node.type_id not in self.registry or dst_node.type_id not in self.registry:
+            return None
+        node_type = self.registry.get(node.type_id)
+        try:
+            src = self.registry.get(src_node.type_id).output(link.from_socket)
+            dst = self.registry.get(dst_node.type_id).input(link.to_socket)
+        except KeyError:
+            return None
+        inputs = [
+            (s.type != src.type, bool(s.meta.get("advanced")), i, s)
+            for i, s in enumerate(node_type.inputs)
+            if can_link(src, s)
+        ]
+        outputs = [
+            (o.type != src.type and o.type != dst.type, i, o)
+            for i, o in enumerate(node_type.outputs)
+            if can_link(o, dst)
+        ]
+        if not inputs or not outputs:
+            return None
+        return min(inputs, key=lambda x: x[:3])[3].name, min(outputs, key=lambda x: x[:2])[2].name
+
+    def _find_insert(self, item: NodeItem) -> None:
+        """While one unconnected node is dragged with the mouse, highlight the link it would
+        be inserted into (Alt: never insert)."""
+        found = None
+        dragging, alt = self._mouse_drag, self._alt
+        nid = item.node.id
+        if (
+            dragging
+            and not alt
+            and item.isSelected()
+            and len(self.selected_nodes()) == 1
+            and not self.graph.incoming(nid)
+            and not self.graph.outgoing(nid)
+        ):
+            rect = item.sceneBoundingRect()
+            centre = rect.center()
+            best = None
+            for link, li in self.link_items.items():
+                if not li.path().intersects(rect):
+                    continue
+                sockets = self.insert_sockets(nid, link)
+                if sockets is None:
+                    continue
+                path = li.path()
+                distance = min((path.pointAtPercent(t / 20) - centre).manhattanLength() for t in range(21))
+                if best is None or distance < best[0]:
+                    best = (distance, (nid, link, *sockets))
+            found = best[1] if best else None
+        if found != self._insert:
+            self._set_insert_hint(False)
+            self._insert = found
+            self._set_insert_hint(True)
+
+    def _set_insert_hint(self, on: bool) -> None:
+        if self._insert is not None:
+            li = self.link_items.get(self._insert[1])
+            if li is not None:
+                li.insert_hint = on
+                li.update()
+
+    def _apply_insert(self, insert: tuple[str, Link, str, str]) -> bool:
+        nid, link, in_name, out_name = insert
+        if link not in self.graph.links or nid not in self.graph.nodes:
+            return False
+        if self.graph.incoming(nid) or self.graph.outgoing(nid):
+            return False
+        self.graph.remove_link(link)
+        try:
+            self.graph.connect(link.from_node, link.from_socket, nid, in_name)
+            self.graph.connect(nid, out_name, link.to_node, link.to_socket)
+        except GraphError as exc:
+            self.show_message(str(exc))
+            return False
+        self._refresh_linked_inputs({nid, link.to_node})
+        return True
 
     # =========================================================================
     # recording edits
@@ -218,8 +310,22 @@ class GraphScene(QGraphicsScene):
         self.end_edit(text, affects)
         return result
 
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        # Read before the move reaches the nodes: is a node dragged with the mouse, Alt held?
+        self._mouse_drag = bool(event.buttons() & Qt.MouseButton.LeftButton)
+        self._alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        try:
+            super().mouseMoveEvent(event)
+        finally:
+            self._mouse_drag = False
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         super().mouseReleaseEvent(event)
+        insert, self._insert = self._insert, None
+        if insert is not None:
+            li = self.link_items.get(insert[1])
+            if li is not None:
+                li.insert_hint = False
         if not self._moved:
             return
         self._moved = False
@@ -230,9 +336,17 @@ class GraphScene(QGraphicsScene):
             if tuple(item.node.position) != pos:
                 item.node.position = pos
                 changed = True
-        if changed:
-            self.undo_stack.push(SnapshotCommand(self, before, self.snapshot(), "Move nodes", False))
-            self.graphEdited.emit(False)
+        inserted = False
+        if insert is not None:
+            try:
+                inserted = self._apply_insert(insert)
+            except Exception:
+                self.restore(before)
+                raise
+        if changed or inserted:
+            text = "Insert node" if inserted else "Move nodes"
+            self.undo_stack.push(SnapshotCommand(self, before, self.snapshot(), text, inserted))
+            self.graphEdited.emit(inserted)
 
     # =========================================================================
     # editing operations

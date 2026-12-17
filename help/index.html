@@ -569,11 +569,17 @@ with a default style.</p>
 <h2><span class="n">11</span>Keyboard &amp; mouse</h2>
 <h3>Building</h3>
 <table>
-  <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node (type to search)</td></tr>
+  <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node: type to search, or browse the groups
+    (<i>Favourites</i>, <i>Input &amp; output</i>, <i>Vector</i>, <i>Raster</i>, <i>Point cloud</i>, <i>Mesh</i>, <i>Style</i>, <i>Utilities</i>,
+    <i>External tools</i>). Click a group, or use <kbd>→</kbd> / <kbd>←</kbd>, to open or close it. Search results are grouped too, the best match first.
+    Processing tools are grouped by topic across providers (GDAL's and QGIS's <i>Raster analysis</i> are one group); the provider is shown next to each tool.</td></tr>
   <tr><td class="key">Drag a layer from the Layers panel</td><td>Add a layer input node</td></tr>
   <tr><td class="key">Drag socket → socket</td><td>Connect</td></tr>
   <tr><td class="key">Drag out of a connected input</td><td>Detach the link (drop it on another input to move it)</td></tr>
   <tr><td class="key">Drop a link on empty canvas</td><td>Add a node that fits; the search only lists nodes that can connect</td></tr>
+  <tr><td class="key">Drag a node onto a link</td><td>Insert it there: the link is highlighted when the node fits (its input takes what the link carries and
+    its output fits where the link goes). Works for a node with no links yet. Hold <kbd>Alt</kbd> while dragging to just move it.
+    One <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it.</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd> + right-drag</td><td>Cut every link you draw across</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click a node</td><td>Show it in the Viewer (repeat: next output)</td></tr>
 </table>

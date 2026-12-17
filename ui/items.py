@@ -136,6 +136,7 @@ class LinkItem(QGraphicsPathItem):
         self.link = link  # core.graph.Link, None while dragging
         self.free_end = QPointF()
         self.valid = True
+        self.insert_hint = False  # a dragged node would be inserted here
         self.setZValue(Z_LINK if link is not None else Z_DRAG)
         if link is not None:
             self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
@@ -170,7 +171,11 @@ class LinkItem(QGraphicsPathItem):
         if muted:
             color.setAlpha(90)
         width = theme.LINK_WIDTH
-        if self.isSelected():
+        if self.insert_hint:
+            painter.setPen(QPen(QColor(255, 255, 255, 200), theme.LINK_WIDTH_SELECTED + 4))
+            painter.drawPath(self.path())
+            width = theme.LINK_WIDTH_SELECTED
+        elif self.isSelected():
             # Outline first, then the coloured core: readable on any background.
             painter.setPen(QPen(theme.LINK_SELECTED, theme.LINK_WIDTH_SELECTED + 2))
             painter.drawPath(self.path())

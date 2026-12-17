@@ -402,12 +402,108 @@ for name in ("trees.gpkg", "trees.shp"):
 assert not glob.glob(os.path.join(out_dir, ".qnodes-export-*")), "temporary export folders left behind"
 print("stop and export ok")
 
+# --- drop a node onto a link: it is inserted (one undo step); Alt or a misfit leaves the link alone ---
+from qnodes.core.graph import Graph  # noqa: E402
+
+ins_tab = dock._add_tab("Insert", Graph(reg))
+pump()
+s2 = ins_tab.scene
+assert view.scene() is s2
+src = s2.add_node("qnodes.vector_input", QPointF(0, 0), {"layer": pts.id()})
+out_node = s2.add_node("qnodes.viewer", QPointF(900, 0))
+pump()
+drag(src.socket(True, "layer").scenePos(), out_node.socket(False, "layer").scenePos())
+assert len(s2.graph.links) == 1
+the_link = s2.graph.links[0]
+
+
+def drop_on_link(item, alt=False):
+    """Drag a node by its header so that its middle lands on the link's middle.
+    alt: Alt is held once the drag has started (Alt+press would pan the view)."""
+    li = s2.link_items[s2.graph.links[0]]
+    middle = li.path().pointAtPercent(0.5)
+    a = item.scenePos() + QPointF(40, 10)
+    b = a + (middle - item.sceneBoundingRect().center())
+    left, mods = (
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.AltModifier if alt else Qt.KeyboardModifier.NoModifier,
+    )
+    send(QEvent.Type.MouseButtonPress, a, left)
+    for t in (0.3, 0.6, 1.0):
+        send(QEvent.Type.MouseMove, a + (b - a) * t, left, mods)
+    send(QEvent.Type.MouseButtonRelease, b, Qt.MouseButton.NoButton, mods)
+
+
+view.frame()
+pump()
+num2 = s2.add_node("qnodes.number", QPointF(400, 300))
+pump()
+s2.clearSelection()
+num2.setSelected(True)
+drop_on_link(num2)
+assert s2.graph.links == [the_link], "a node that does not fit is never inserted"
+buf2 = s2.add_node("native:buffer", QPointF(400, 400))
+pump()
+s2.clearSelection()
+buf2.setSelected(True)
+before_pos = buf2.pos()
+drop_on_link(buf2, alt=True)
+assert buf2.pos() != before_pos, "the node was moved"
+assert s2.graph.links == [the_link], "Alt: move without inserting"
+buf2.setPos(QPointF(400, 400))
+pump()
+s2.clearSelection()
+buf2.setSelected(True)
+drop_on_link(buf2)
+links = sorted((l.from_node, l.from_socket, l.to_node, l.to_socket) for l in s2.graph.links)
+bid, sid, vid = buf2.node.id, src.node.id, out_node.node.id
+print("inserted:", links)
+assert links == sorted([(sid, "layer", bid, "INPUT"), (bid, "OUTPUT", vid, "layer")]), links
+assert s2.undo_stack.undoText() == "Insert node"
+assert not any(li.insert_hint for li in s2.link_items.values()), "the highlight goes away"
+s2.undo_stack.undo()
+pump()
+assert [(l.from_node, l.to_node) for l in s2.graph.links] == [(sid, vid)], "one undo restores the link"
+s2.undo_stack.redo()
+pump()
+assert len(s2.graph.links) == 2
+print("insert on link ok")
+
+# --- the add-node search: groups ---
+from qnodes.ui.search import NodeSearch  # noqa: E402
+
+search = NodeSearch(reg)
+tops = [search.tree.topLevelItem(i) for i in range(search.tree.topLevelItemCount())]
+names = [t.data(0, Qt.ItemDataRole.UserRole + 1) for t in tops]
+print("search groups:", names)
+assert names[:4] == ["Favourites", "Input & output", "Vector", "Raster"], names
+assert "Style" in names and tops[0].isExpanded() and not tops[2].isExpanded()
+assert tops[2].text(0).startswith("▸") and tops[0].text(0).startswith("▾")
+vector_subs = [tops[2].child(i).data(0, Qt.ItemDataRole.UserRole + 1) for i in range(tops[2].childCount())]
+assert "Vector geometry" in vector_subs and "Vector overlay" in vector_subs, vector_subs
+first = search.tree.currentItem()
+assert first.data(0, Qt.ItemDataRole.UserRole) == "qnodes.vector_input", first.text(0)
+search.tree.setCurrentItem(tops[2])
+search.accept_current()  # Enter / click on a group opens it
+assert tops[2].isExpanded() and tops[2].text(0).startswith("▾")
+search.edit.setText("buffer")
+current = search.tree.currentItem()
+assert current.data(0, Qt.ItemDataRole.UserRole) == "native:buffer", current.text(0)
+assert current.parent().data(0, Qt.ItemDataRole.UserRole + 1) == "Vector"
+chosen = []
+search.chosen.connect(chosen.append)
+search.accept_current()
+assert chosen == ["native:buffer"]
+raster_only = NodeSearch(reg, filter_fn=lambda t: t.category.endswith("Raster terrain analysis"))
+heads = [raster_only.tree.topLevelItem(i) for i in range(raster_only.tree.topLevelItemCount())]
+assert [h.data(0, Qt.ItemDataRole.UserRole + 1) for h in heads] == ["Raster"] and heads[0].isExpanded()
+raster_only.close()
+print("search groups ok")
+
 # --- previews of a node that makes data (random points): every sample mode, again and again ---
 # Freeing the full layer in the middle of a run once left the Viewer's copy deleted
 # ("wrapped C/C++ object of type QgsVectorLayer has been deleted"), now and then.
 import traceback  # noqa: E402
-
-from qnodes.core.graph import Graph  # noqa: E402
 
 caught = []
 sys.excepthook = lambda t, v, tb: caught.append("".join(traceback.format_exception(t, v, tb)))
