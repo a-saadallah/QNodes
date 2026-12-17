@@ -485,6 +485,13 @@ connected. QNodes runs them and everything they need, and nothing else.</p>
 </table>
 <div class="warn"><b>Your data is safe</b> QNodes never edits your layers or project. Every node writes new, temporary results;
 only Export writes files, and only where you tell it to.</div>
+<div class="note"><b>Graphs from other people</b> A graph from a project or a <code>.qgn</code> file asks once before it
+runs anything that acts outside QNodes: external tools, Export writing a file, Processing tools that change a layer's own
+file (e.g. <i>Truncate table</i>), work on a database, download from the internet, change your project, or run Python
+code or local scripts and models. The question lists each of these nodes with what it will do (the file, the SQL, the web
+address). <b>Run</b> remembers your answer on this computer until those nodes change; <b>Don't run</b> stops the run,
+and Live then waits until you press Run. Graphs you make yourself never ask. A graph file can never contain a program:
+tools always come from node packs and paths installed on your computer.</div>
 </section>
 
 <!-- ======================================================================= -->

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import time
 from dataclasses import dataclass
 
-from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject
+from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
 from qgis.PyQt.QtCore import QSize, Qt, QTimer, pyqtSlot
 from qgis.PyQt.QtGui import QKeySequence
 from qgis.PyQt.QtWidgets import (
@@ -35,7 +36,7 @@ try:
 except ImportError:  # Qt 5
     from qgis.PyQt.QtWidgets import QShortcut
 
-from ..core import workspace
+from ..core import trust, workspace
 from ..core.engine import Engine, RunMode, Status
 from ..core.graph import Graph, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
@@ -54,6 +55,7 @@ PREVIEW_GROUP = "QNodes Preview"
 STOP_HINT_MS = 4000  # after Stop: explain the wait when the running node takes longer than this
 GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group belongs to
 PROJECT_SCOPE = "qnodes"
+TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
 
 SAMPLING_LABELS = [
@@ -74,6 +76,10 @@ class GraphTab:
     scene: GraphScene
     last_run: Graph | None = None  # graph snapshot of the last finished run
     view_state: tuple | None = None  # zoom and position, restored when the tab is shown again
+    # Made here (new, duplicated) or accepted in the trust prompt; graphs from a project or a
+    # .qgn file are not, until the user says so (see core/trust.py).
+    trusted: bool = True
+    declined: str = ""  # fingerprint the user said no to: live runs do not ask again
 
 
 class QNodesDock(QDockWidget):
@@ -379,11 +385,19 @@ class QNodesDock(QDockWidget):
     def _names(self, exclude: GraphTab | None = None) -> list[str]:
         return [t.name for t in self.tabs if t is not exclude]
 
-    def _add_tab(self, name: str, graph: Graph, gid: str | None = None, activate: bool = True) -> GraphTab:
+    def _add_tab(
+        self,
+        name: str,
+        graph: Graph,
+        gid: str | None = None,
+        activate: bool = True,
+        trusted: bool = True,
+    ) -> GraphTab:
         scene = GraphScene(self.registry, parent=self)
         scene.qgis_iface = self.iface
         scene.set_graph(graph)
         tab = GraphTab(gid or workspace.new_id(), workspace.unique_name(name, self._names()), scene)
+        tab.trusted = trusted
         scene.preview_layer = lambda nid, t=tab: self.preview_layer_after(t, nid)
         scene.graphEdited.connect(lambda affects, t=tab: self._edited(t, affects))
         scene.runNodeRequested.connect(lambda nid, t=tab: self.run(RunMode.PREVIEW, [nid], t))
@@ -468,7 +482,9 @@ class QNodesDock(QDockWidget):
             return None
         src = self.tabs[index]
         graph = Graph.from_dict(json.loads(json.dumps(src.scene.graph.to_dict())), self.registry)
-        tab = self._add_tab(workspace.unique_name(f"{src.name} copy", self._names()), graph)
+        tab = self._add_tab(
+            workspace.unique_name(f"{src.name} copy", self._names()), graph, trusted=src.trusted
+        )
         self._project_dirty()
         return tab
 
@@ -520,7 +536,7 @@ class QNodesDock(QDockWidget):
         tabs = []
         for e in entries:
             name = (e["graph"].get("meta") or {}).get("name") or fallback_name or e["name"]
-            tabs.append(self._add_tab(name, self._load(e["graph"])))
+            tabs.append(self._add_tab(name, self._load(e["graph"]), trusted=False))
         self._project_dirty()
         return tabs
 
@@ -552,6 +568,7 @@ class QNodesDock(QDockWidget):
         """Replace the shown graph (kept for scripts; the UI imports into a new tab)."""
         self.scene.set_graph(self._load(data))
         self.active.last_run = None
+        self.active.trusted = False
         self._drop_stale_viewers()
         self.view.frame()
         self.graph_changed()
@@ -653,9 +670,12 @@ class QNodesDock(QDockWidget):
                 )
             self._start_next()
             return
+        order = graph.topological_order(targets)
+        if not self._trust_run(tab, order, mode):
+            self._start_next()
+            return
         self.engine.config = tool_config()
         sampling = self.sampling()
-        order = graph.topological_order(targets)
         resources = runtime.prepare_resources(graph, order)  # main thread: copies of project layers
         task = GraphTask(
             self.engine,
@@ -687,6 +707,84 @@ class QNodesDock(QDockWidget):
         self._clock.start()
         self._set_state("running", self._running_text(task))
         QgsApplication.taskManager().addTask(task)
+
+    # ---- trust: graphs from elsewhere ask before running tools, writing files, ... -----
+
+    @staticmethod
+    def trusted_prints() -> list[str]:
+        try:
+            value = json.loads(QgsSettings().value(TRUST_KEY, "[]") or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [str(v) for v in value] if isinstance(value, list) else []
+
+    def _remember_trust(self, tab: GraphTab) -> None:
+        graph = tab.scene.graph
+        found = trust.risks(graph, self.registry)
+        if not found:
+            return
+        prints = self.trusted_prints()
+        fp = trust.fingerprint(graph, found)
+        if fp not in prints:
+            QgsSettings().setValue(TRUST_KEY, json.dumps(trust.remember(prints, fp)))
+
+    def _risk_lines(self, tab: GraphTab, found: list[trust.Risk]) -> list[str]:
+        manifests = getattr(self.registry, "manifests", {}) or {}
+        lines = []
+        for r in found:
+            line = f"{r.node_name}: {r.what}"
+            node = tab.scene.graph.nodes.get(r.node_id)
+            manifest = manifests.get(node.type_id) if node is not None else None
+            if manifest is not None:
+                from ..core.manifest import ManifestError, resolve_executable
+
+                try:
+                    line += f" ({resolve_executable(manifest, tool_config())})"
+                except (ManifestError, KeyError, ValueError, AttributeError):
+                    pass
+            lines.append(line)
+        return lines
+
+    def confirm_trust(self, tab: GraphTab, found: list[trust.Risk]) -> bool:
+        """Ask before a graph from a project or file runs what needs trust (tests replace it)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("QNodes: run this graph?")
+        items = "".join(f"<li>{html.escape(line)}</li>" for line in self._risk_lines(tab, found))
+        box.setText(
+            f"<b>“{html.escape(tab.name)}” comes from a project or a file.</b><br>"
+            f"Before it runs, check what it will do on this computer:<ul>{items}</ul>"
+            "Run it only if you trust where it came from. Your answer is remembered "
+            "until these nodes change."
+        )
+        run = box.addButton("Run", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Don't run", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(box.buttons()[-1])
+        box.exec()
+        return box.clickedButton() is run
+
+    def _trust_run(self, tab: GraphTab, order: list[str], mode: RunMode) -> bool:
+        """True when the run may go ahead (asks the user when needed)."""
+        graph = tab.scene.graph
+        found = trust.risks(graph, self.registry, order)
+        if not found or tab.trusted:
+            return True
+        fp = trust.fingerprint(graph, trust.risks(graph, self.registry))
+        if fp in self.trusted_prints():
+            return True
+        if mode == RunMode.AUTO and tab.declined == fp:
+            ok = False  # said no already: live edits do not ask again; Run does
+        else:
+            ok = self.confirm_trust(tab, found)
+        if ok:
+            tab.trusted, tab.declined = True, ""
+            self._remember_trust(tab)
+            return True
+        tab.declined = fp
+        if tab is self.active:
+            self._set_state("idle", "Not run: this graph is not trusted yet. Press Run to review it.")
+        self._log(f"“{tab.name}” was not run: not trusted ({len(found)} node(s) need trust)")
+        return False
 
     @pyqtSlot(float)
     def _progress(self, value: float) -> None:
@@ -1002,6 +1100,9 @@ class QNodesDock(QDockWidget):
     def write_to_project(self, *_):
         project = QgsProject.instance()
         project.writeEntry(PROJECT_SCOPE, "graphs", json.dumps(self.workspace_data()))
+        for tab in self.tabs:  # reopening the project does not ask about your own graphs
+            if tab.trusted:
+                self._remember_trust(tab)
         project.removeEntry(PROJECT_SCOPE, "graph")  # single-graph format of older versions
 
     def read_from_project(self, *_):
@@ -1022,7 +1123,7 @@ class QNodesDock(QDockWidget):
                 break
         self._reset_tabs()
         for e in entries:
-            self._add_tab(e["name"], self._load(e["graph"]), gid=e["id"], activate=False)
+            self._add_tab(e["name"], self._load(e["graph"]), gid=e["id"], activate=False, trusted=False)
         if not self.tabs:
             self._add_tab(workspace.next_default_name([]), self.default_graph(), activate=False)
         self.active = None

@@ -772,6 +772,64 @@ assert not caught, caught[0]
 assert counts["First N features"] == 10 and counts["Full data"] == 200, counts
 assert 10 <= counts["Random %"] <= 40 and counts["Preview region"] == 20, counts
 
+# --- trust: graphs from a project or file ask once before writing files, running tools, ... ---
+from qgis.core import QgsSettings  # noqa: E402
+
+from qnodes.core import trust  # noqa: E402
+from qnodes.ui import dock as dock_module  # noqa: E402
+
+saved_trust = QgsSettings().value(dock_module.TRUST_KEY, None)  # the user's own list, put back below
+QgsSettings().remove(dock_module.TRUST_KEY)
+try:
+    shared = Graph(reg)
+    shared.add_node("qnodes.vector_input", id="in", values={"layer": pts.id()})
+    shared.add_node("qnodes.export", id="out", values={"path": os.path.join(out_dir, "shared.gpkg")})
+    shared.connect("in", "layer", "out", "layer")
+    asked = []
+    answer = [False]
+
+    def fake_confirm(tab, found):
+        asked.append([r.what for r in found])
+        return answer[0]
+
+    dock.confirm_trust = fake_confirm
+    (shared_tab,) = dock.import_data(shared.to_dict(), "Shared")
+    assert not shared_tab.trusted
+    run_and_wait()
+    assert len(asked) == 1 and "writes a file" in asked[0][0], asked
+    assert "not trusted" in dock.status.text() and shared_tab.last_run is None, dock.status.text()
+    dock.run(RunMode.AUTO)  # live: no second question after a no
+    assert len(asked) == 1 and dock.task is None
+    answer[0] = True
+    run_and_wait()  # Run asks again; yes runs and is remembered
+    assert len(asked) == 2 and shared_tab.trusted and shared_tab.last_run is not None
+    assert trust.fingerprint(shared_tab.scene.graph, trust.risks(shared_tab.scene.graph, reg)) in (
+        dock.trusted_prints()
+    )
+    # the same graph again (e.g. reopening the project): remembered, no question
+    (again_tab,) = dock.import_data(shared.to_dict(), "Shared again")
+    run_and_wait()
+    assert len(asked) == 2 and again_tab.last_run is not None
+    # its risky part changed: asked again
+    again_tab.scene.set_value("out", "path", os.path.join(out_dir, "elsewhere.gpkg"))
+    answer[0] = False
+    run_and_wait()
+    assert len(asked) == 3 and "elsewhere.gpkg" in asked[-1][0], asked
+    # a duplicate of an untrusted graph is not trusted either; your own new graphs are
+    assert not dock.duplicate_graph(dock.tabs.index(again_tab)).trusted
+    own = dock._add_tab("Own", Graph.from_dict(shared.to_dict(), reg))  # made here, e.g. New graph
+    assert own.trusted and dock.new_graph().trusted
+    dock.activate(dock.tabs.index(own))
+    run_and_wait()
+    assert len(asked) == 3 and own.last_run is not None, dock.status.text()
+finally:
+    del dock.confirm_trust
+    if saved_trust is None:
+        QgsSettings().remove(dock_module.TRUST_KEY)
+    else:
+        QgsSettings().setValue(dock_module.TRUST_KEY, saved_trust)
+print("trust ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

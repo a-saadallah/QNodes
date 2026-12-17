@@ -489,6 +489,14 @@ ist. QNodes rechnet diese und alles, was sie brauchen, und sonst nichts.</p>
 </table>
 <div class="warn"><b>Eure Daten sind sicher</b> QNodes bearbeitet nie eure Layer oder euer Projekt. Jeder Node schreibt neue, temporäre Ergebnisse;
 nur der Export schreibt Dateien, und nur dorthin, wo ihr es festlegt.</div>
+<div class="note"><b>Graphen von anderen</b> Ein Graph aus einem Projekt oder einer <code>.qgn</code>-Datei fragt einmal nach,
+bevor er etwas ausführt, das über QNodes hinaus wirkt: externe Werkzeuge, einen Export, der eine Datei schreibt,
+Processing-Werkzeuge, die die Datei eines Layers selbst ändern (z. B. <i>Truncate table</i>), mit einer Datenbank arbeiten,
+aus dem Internet laden, euer Projekt ändern oder Python-Code bzw. lokale Skripte und Modelle ausführen. Die Frage nennt
+jeden dieser Nodes mit dem, was er tun wird (die Datei, das SQL, die Webadresse). <b>Run</b> merkt sich eure Antwort auf
+diesem Rechner, bis sich diese Nodes ändern; <b>Don't run</b> bricht den Lauf ab, und Live wartet dann, bis ihr Run drückt.
+Eigene Graphen fragen nie. Eine Graph-Datei kann nie ein Programm enthalten: Werkzeuge kommen immer aus Node-Packs und
+Pfaden, die auf eurem Rechner eingerichtet sind.</div>
 </section>
 
 <!-- ======================================================================= -->

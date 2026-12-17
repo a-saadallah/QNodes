@@ -99,6 +99,11 @@ Rules:
 - Executables come only from manifests installed locally and from local settings
   (`{config.snap_home}`). A `.qgn` graph file only names node types; it can never carry a path
   to a program.
+- Graphs from a project or a `.qgn` file are untrusted. Before a run reaches a node that acts
+  outside QNodes (external tools, Export, Processing tools that change files in place, use
+  databases, download, change the project, run Python, scripts or models; rules in
+  `core/trust.py`), the user sees what each will do and confirms. The answer is stored per
+  fingerprint of those nodes and their values in the user's QGIS settings, never in the project.
 - Commands are built as argument lists and run **without a shell**. The template is split into
   arguments before values are substituted, so values with spaces stay one argument and cannot
   inject extra arguments.
@@ -176,7 +181,7 @@ Both are versioned from day one because other people will write graphs and packs
 **Phase 3: external tools**
 - [x] Manifest format, per-OS executables, safe command building, output streaming
 - [x] Settings dialog for tool paths
-- [ ] Trust prompt for graphs using external tools
+- [x] Trust prompt for graphs from projects and files (external tools, in-place edits, databases, downloads, Python)
 - [ ] Node packs: WhiteboxTools, PDAL CLI, GDAL extras, CloudCompare
 
 **Phase 4: remote sensing and isolation**
