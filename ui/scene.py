@@ -887,14 +887,43 @@ class GraphScene(QGraphicsScene):
         except Exception as exc:  # never let a dialog problem break the editor
             self.show_message(f"Could not open the {kind} editor: {exc}")
 
+    def edit_export(self, item: NodeItem) -> None:
+        """Export node: QGIS's "Save Vector/Raster Layer as…" dialog for the incoming data."""
+        from . import export_editor
+
+        try:
+            export_editor.edit(self, item)
+        except Exception as exc:  # never let a dialog problem break the editor
+            self.show_message(f"Could not open the export settings: {exc}")
+
+    def dialog_values(self, item: NodeItem) -> list[SocketDef]:
+        """The node's fields set in a QGIS dialog (style, labels, export settings) that hold a value."""
+        if item.node_type is None:
+            return []
+        return [
+            s
+            for s in item.node_type.inputs
+            if s.meta.get("widget") in ("style", "labels", "export") and item.node.values.get(s.name)
+        ]
+
+    def clear_value(self, item: NodeItem, sdef: SocketDef) -> None:
+        self.set_values(item.node.id, {sdef.name: None}, f"Clear {sdef.label.rstrip('…')}")
+
     def open_parameters(self, item: NodeItem, focus: str | None = None) -> None:
         """The node's full parameter panel (QGIS Processing widgets)."""
         if item.node_type is None:
             return
         editor = next(
-            (s.meta["widget"] for s in item.node_type.inputs if s.meta.get("widget") in ("style", "labels")),
+            (
+                s.meta["widget"]
+                for s in item.node_type.inputs
+                if s.meta.get("widget") in ("style", "labels", "export")
+            ),
             None,
         )
+        if editor == "export":
+            self.edit_export(item)
+            return
         if editor is not None:
             self.edit_style(item, editor)
             return
@@ -921,6 +950,8 @@ class GraphScene(QGraphicsScene):
             pickers.edit_data_defined(self, item, sdef)
         elif widget in ("style", "labels"):
             self.edit_style(item, widget)
+        elif widget == "export":
+            self.edit_export(item)
         elif widget == "processing" or isinstance(value, dict):
             self.open_parameters(item, focus=sdef.name)
         elif widget == "field":

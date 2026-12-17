@@ -467,6 +467,7 @@ if "Cloud-optimized GeoTIFF" in fmt:
     info = gdal.Info(res["path"])
     assert "LAYOUT=COG" in info, info[-400:]
 del dem
+from osgeo import gdal  # noqa: E402
 
 # the save dialog: the picked file type sets Format and the ending, as one undo step
 from qnodes.ui import scene as scene_module  # noqa: E402
@@ -492,6 +493,153 @@ assert values["path"] == os.path.join(out_dir, "roads.shp") and values["format"]
 assert seen_filters["selected"] == "GeoPackage (*.gpkg)" and "GeoTIFF (*.tif)" in seen_filters["filters"]
 assert scene.undo_stack.undoText() == "Choose export file"
 print("export formats ok")
+
+# --- Export settings from QGIS's own "Save as" dialogs (vector and raw-data raster) ---
+from qgis.core import QgsFeature as _F  # noqa: E402
+from qgis.PyQt.QtCore import QTimer  # noqa: E402
+
+from qnodes.core.values import format_value  # noqa: E402
+from qnodes.qgis_nodes import export_settings as es  # noqa: E402
+from qnodes.ui import export_editor  # noqa: E402
+
+roads = QgsVectorLayer("LineString?crs=EPSG:3857&field=name:string&field=lanes:integer", "Roads", "memory")
+feats = []
+for i in range(30):
+    f = _F(roads.fields())
+    f.setAttributes([f"road {i}", i % 4])
+    f.setGeometry(QgsGeometry.fromWkt(f"LINESTRING({i * 1000} 0, {i * 1000} 5000)"))
+    feats.append(f)
+roads.dataProvider().addFeatures(feats)
+
+# the real vector dialog, filled from stored settings, read back
+dlg = export_editor.vector_dialog(roads)
+stored = {
+    "kind": "vector",
+    "driver": "GeoJSON",
+    "crs": "EPSG:4326",
+    "fields": ["name"],
+    "export_names": ["NAME"],
+}
+export_editor.prefill(dlg, stored, os.path.join(out_dir, "roads_dialog"))
+got = es.from_vector_dialog(dlg, roads)
+dlg.deleteLater()
+assert got["driver"] == "GeoJSON" and got["crs"] == "EPSG:4326", got
+assert got["fields"] == ["name"] and got["export_names"] == ["NAME"], got
+assert got["path"].endswith("roads_dialog"), got
+assert "GeoJSON" in got["summary"] and "EPSG:4326" in got["summary"], got["summary"]
+# all fields, unrenamed: nothing stored, so fields added later are exported too
+dlg = export_editor.vector_dialog(roads)
+assert es.from_vector_dialog(dlg, roads)["fields"] is None
+dlg.deleteLater()
+
+res = io_nodes._export(export_ctx(), {"layer": roads, "path": got["path"], "settings": got})
+assert res["path"] == os.path.join(out_dir, "roads_dialog.geojson"), res
+out = QgsVectorLayer(res["path"], "o", "ogr")
+assert out.featureCount() == 30 and out.crs().authid() == "EPSG:4326", (
+    out.featureCount(),
+    out.crs().authid(),
+)
+assert [f.name() for f in out.fields()] == ["NAME"], [f.name() for f in out.fields()]
+# the extent chosen in the dialog filters features (in the dialog's CRS)
+clipped = dict(got, crs="", fields=None, export_names=[], extent=[-1, -1, 4500, 6000], driver="GPKG")
+res = io_nodes._export(
+    export_ctx(), {"layer": roads, "path": os.path.join(out_dir, "few"), "settings": clipped}
+)
+few = QgsVectorLayer(res["path"], "o", "ogr")
+assert res["path"].endswith("few.gpkg") and few.featureCount() == 5, (res, few.featureCount())
+assert "layername=few" in few.source() or few.dataProvider().subLayers()[0].split("!!::!!")[1] == "few"
+del few, out
+try:  # a field chosen in the dialog that no longer arrives
+    io_nodes._export(
+        export_ctx(), {"layer": roads, "path": got["path"], "settings": dict(got, fields=["gone"])}
+    )
+    raise AssertionError("a missing field must be reported")
+except ValueError as exc:
+    assert "gone" in str(exc), exc
+
+# the raster dialog: raw data only; an untouched dialog keeps the full extent and resolution
+dem = QgsRasterLayer(dem_src, "dem", "gdal")
+rdlg = export_editor.raster_dialog(dem)
+from qgis.PyQt.QtWidgets import QRadioButton  # noqa: E402
+
+assert not rdlg.findChild(QRadioButton, "mRenderedModeRadioButton").isEnabled()
+export_editor.prefill(rdlg, {"driver": "GTiff"}, os.path.join(out_dir, "dem_dialog.tif"))
+rset = es.from_raster_dialog(rdlg, dem)
+rdlg.deleteLater()
+assert rset["kind"] == "raster" and rset["extent"] is None and rset["resolution"] is None, rset
+assert rset["crs"] == "" and rset["path"].endswith("dem_dialog.tif"), rset
+rset = dict(
+    rset, crs="EPSG:4326", creation_options=["COMPRESS=DEFLATE"], pyramids=[2, 4], pyramids_method="AVERAGE"
+)
+rset["resolution"] = None
+res = io_nodes._export(export_ctx(), {"layer": dem, "path": rset["path"], "settings": rset})
+info = gdal.Info(res["path"])
+assert "DEFLATE" in info and "Overviews" in info and "4326" in info, info[-600:]
+gres = io_nodes._export(
+    export_ctx(),
+    {"layer": dem, "path": os.path.join(out_dir, "dem_pkg"), "settings": dict(rset, driver="GPKG")},
+)
+assert gres["path"].endswith("dem_pkg.gpkg") and "dem_pkg" in gdal.Info(gres["path"]), gres
+try:  # settings made for a vector, a raster arrives
+    io_nodes._export(export_ctx(), {"layer": dem, "path": got["path"], "settings": got})
+    raise AssertionError("a kind mismatch must be reported")
+except ValueError as exc:
+    assert "Open Export settings again" in str(exc), exc
+
+# the node: clicking it opens the dialog for the incoming data; one undo step; the face shows a summary
+from qnodes.core.graph import Graph  # noqa: E402
+
+ex_tab = dock._add_tab("Export", Graph(reg))
+pump()
+escene = ex_tab.scene
+enode = escene.add_node("qnodes.export", QPointF(0, 0))
+real_source = export_editor.source_layer
+export_editor.source_layer = lambda escene_, item_: roads
+try:
+    shown = {}
+
+    def fake_dialog(layer, current, path):
+        shown["layer"], shown["path"] = layer, path
+        return got
+
+    assert export_editor.edit(escene, enode, show=fake_dialog)
+    values = escene.graph.nodes[enode.node.id].values
+    assert shown["layer"] is roads and shown["path"] == "", shown
+    assert values["settings"] == got and values["path"] == got["path"], values
+    assert escene.undo_stack.undoText() == "Export settings"
+    sdef = enode.node_type.input("settings")
+    assert format_value(sdef, values["settings"]) == got["summary"]
+    assert [s.name for s in escene.dialog_values(enode)] == ["settings"]
+
+    # the real dialog, accepted: it opens filled with the stored settings
+    def accept_dialog():
+        w = QApplication.activeModalWidget()
+        if w is None:
+            QTimer.singleShot(50, accept_dialog)
+            return
+        w.accept()
+
+    QTimer.singleShot(50, accept_dialog)
+    again = export_editor.open_dialog(escene, roads, got, got["path"])
+    assert again is not None and again["driver"] == "GeoJSON" and again["crs"] == "EPSG:4326", again
+    assert again["fields"] == ["name"], again
+    escene.clear_value(enode, sdef)
+    assert not escene.graph.nodes[enode.node.id].values.get("settings")
+    escene.undo_stack.undo()
+    assert escene.graph.nodes[enode.node.id].values.get("settings") == got
+finally:
+    export_editor.source_layer = real_source
+# not connected: a message, no dialog
+messages = []
+escene.message.connect(messages.append)
+assert not export_editor.edit(
+    escene, enode, show=lambda *a: (_ for _ in ()).throw(AssertionError("no dialog"))
+)
+escene.message.disconnect(messages.append)
+assert messages and "Connect a layer" in messages[-1], messages
+del dem
+assert not glob.glob(os.path.join(out_dir, ".qnodes-export-*")), "temporary export folders left behind"
+print("export settings ok")
 
 # --- drop a node onto a link: it is inserted (one undo step); Alt or a misfit leaves the link alone ---
 from qnodes.core.graph import Graph  # noqa: E402

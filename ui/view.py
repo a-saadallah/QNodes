@@ -236,6 +236,11 @@ class GraphView(QGraphicsView):
             if isinstance(item, NodeItem):
                 menu.addAction("Parameters…\tDouble-click", lambda: self.gscene.open_parameters(item))
                 menu.addAction("Rename…", item.open_title_editor)
+                for sdef in self.gscene.dialog_values(item):
+                    menu.addAction(
+                        f"Clear {sdef.label.rstrip('…')}",
+                        lambda s=sdef: self.gscene.clear_value(item, s),
+                    )
                 menu.addAction(
                     "Show in viewer\tCtrl+Shift+click", lambda: self.gscene.connect_to_viewer(item)
                 )

@@ -461,6 +461,13 @@ ist. QNodes rechnet diese und alles, was sie brauchen, und sonst nichts.</p>
     Ihr könnt mehrere Viewer haben. Eure eigene Gestaltung eines Vorschaulayers bleibt beim Neurechnen erhalten (siehe <a href="#styling">Stile &amp; Beschriftungen</a>).</td></tr>
   <tr><td><b>Export</b></td><td>Schreibt seine Eingabe in eine Datei. Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden.
     <ul>
+      <li><b>Export settings…</b> (oder Doppelklick auf den Node) öffnet den QGIS-eigenen Dialog <i>Vektorlayer speichern als…</i>
+        bzw. <i>Rasterlayer speichern als…</i>, passend zu den Daten, die am Node ankommen: alle Formate, die QGIS schreiben kann,
+        KBS, Kodierung, welche Felder (und ihre Namen), Geometrietyp, Ausdehnung und Formatoptionen; bei Rastern KBS, Ausdehnung,
+        Auflösung, NoData, Erstellungsoptionen und Pyramiden (nur Rohdaten). Eure Auswahl wird im Node gespeichert und bei
+        jedem <b>Run full</b> verwendet; beim Klick auf OK wird noch nichts geschrieben. Sie hat Vorrang vor <b>Format</b>.
+        Ist dieser Teil des Graphen noch nicht gelaufen, startet zuerst eine Vorschau; danach erneut klicken.
+        Rechtsklick auf den Node und <i>Clear Export settings</i> kehrt zu Path und Format zurück.</li>
       <li><b>Path</b>: anklicken öffnet einen Speichern-Dialog; der dort gewählte Dateityp setzt auch <b>Format</b>.</li>
       <li><b>Format</b>: GeoPackage, Shapefile, GeoJSON, FlatGeobuf, GeoParquet, CSV (Geometrie als WKT), KML, DXF für Vektoren;
         GeoTIFF, Cloud-optimized GeoTIFF, ERDAS Imagine für Raster. Die passende Endung wird an den Dateinamen angehängt

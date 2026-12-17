@@ -130,6 +130,10 @@ def summarize(value: Any) -> str:
 def format_value(sdef: SocketDef, value: Any) -> str:
     if sdef.meta.get("widget") in ("style", "labels"):  # {"qml": ..., "summary": ...}
         return str(value.get("summary") or "Custom") if isinstance(value, dict) and value.get("qml") else ""
+    if sdef.meta.get("widget") == "export":  # settings from QGIS's "Save as" dialog
+        return (
+            str(value.get("summary") or "Custom") if isinstance(value, dict) and value.get("driver") else ""
+        )
     if isinstance(value, (dict, list, tuple)) and not (
         sdef.meta.get("choices") and isinstance(value, (list, tuple))
     ):

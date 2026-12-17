@@ -24,7 +24,7 @@ from .. import compat
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, region_for_share, resolve_region
 from ..core.sockets import SocketDef, SocketType
-from . import runtime, styling
+from . import export_settings, runtime, styling
 
 T = SocketType
 VIEWER_TYPE_ID = "qnodes.viewer"
@@ -389,12 +389,17 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     layer, path = inp["layer"], str(inp["path"] or "")
     if not isinstance(layer, (QgsRasterLayer, QgsVectorLayer)):
         raise TypeError(f"cannot export {type(layer).__name__}")
-    if not path.strip():
+    settings = inp.get("settings") if isinstance(inp.get("settings"), dict) else None
+    if settings:  # made in QGIS's "Save … as" dialog: they decide the format
+        export_settings.check_kind(settings, layer)
+        path, fmt = export_settings.target_path(path.strip(), settings), None
+    elif not path.strip():
         raise ValueError("Choose where to save: click Path on the Export node")
-    if not _plain_file(path):
+    elif not _plain_file(path):
         written = _write(layer, path, ctx)  # databases write their own transactions
         return {"path": written}
-    path, fmt = export_target(path, inp.get("format"), layer)
+    else:
+        path, fmt = export_target(path, inp.get("format"), layer)
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(prefix=".qnodes-export-", dir=folder)
@@ -403,7 +408,12 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     try:
         # Written under a plain name: Processing reads "v1.2.gpkg" as type "2.gpkg".
         staged = os.path.join(stage, STAGE_NAME + ext)
-        written = _write(layer, staged, ctx, fmt, layer_name=final_stem)
+        if settings and settings["kind"] == export_settings.RASTER:
+            written = export_settings.write_raster(layer, staged, settings, ctx, name=final_stem)
+        elif settings:
+            written = export_settings.write_vector(layer, staged, settings, ctx, name=final_stem)
+        else:
+            written = _write(layer, staged, ctx, fmt, layer_name=final_stem)
         if inp.get("style", True) and not ctx.is_canceled():
             styling.write_style(layer, written)  # inside a GeoPackage, else a .qml beside the file
         if ctx.is_canceled():
@@ -490,11 +500,20 @@ def register(registry: NodeRegistry) -> None:
             label="Export",
             category="Output",
             description=(
-                "Write the layer to a file with 'Run full'. Format: Automatic takes the type from the "
+                "Write the layer to a file with 'Run full'. Export settings… opens QGIS's own "
+                "'Save as' dialog for the incoming vector or raster (format, CRS, fields, extent, "
+                "options); its choices win. Without them, Format: Automatic takes the type from the "
                 "file name's ending (none: GeoPackage for vectors, GeoTIFF for rasters), or choose one."
             ),
             inputs=[
                 SocketDef("layer", T.ANY),
+                SocketDef(
+                    "settings",
+                    T.STRING,
+                    label="Export settings…",
+                    optional=True,
+                    meta={"widget": "export", "no_socket": True},
+                ),
                 SocketDef(
                     "path",
                     T.FILE,

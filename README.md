@@ -62,6 +62,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
 | See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |
 | Style and label results | **Style** and **Labels** nodes before the Viewer/Export: click *Edit style…* / *Edit labels…* for QGIS's own dialogs, or use a `.qml`/`.sld` file. Export saves the style (inside a GeoPackage, else a `.qml` beside the file). Quick nodes with plain fields: **Single colour**, **Categorized**, **Graduated**, **Raster colours**, **Simple labels**. Your own styling of preview layers is kept between runs |
+| Export | Click *Export settings…* on the Export node for QGIS's own *Save Vector/Raster Layer as…* dialog, matching the incoming data (all formats, CRS, fields, extent, options, raster resolution and pyramids); stored in the node and used on every Run full. Or just set **Path** and **Format** |
 | Run a manual node | Click its ▶ badge |
 | Duplicate · copy/paste | **Shift+D** · **Ctrl+C / Ctrl+V** |
 | Mute · collapse · delete | **M** · **H** (or the header arrow) · **X / Del** |
