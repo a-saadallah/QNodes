@@ -209,7 +209,7 @@ class Row:
     __slots__ = ("kind", "sdef", "y", "socket")
 
     def __init__(self, kind: str, sdef: SocketDef | None, y: float) -> None:
-        self.kind = kind  # "output" | "input" | "advanced"
+        self.kind = kind  # "output" | "input" | "advanced" | "group" (what a group node holds)
         self.sdef = sdef
         self.y = y
         self.socket: SocketItem | None = None
@@ -344,6 +344,10 @@ class NodeItem(QGraphicsItem):
                 for row in adv_rows:  # sockets still exist, parked on the toggle row
                     row.y = -1
                     self.rows.append(row)
+        if self.node.type_id.startswith("group:"):
+            # Always a body to double-click, also for a group without sockets.
+            self.rows.append(Row("group", None, y))
+            y += theme.ROW_HEIGHT
         self.height = y + theme.BOTTOM_PAD
 
         mid_header = theme.HEADER_HEIGHT / 2
@@ -534,6 +538,17 @@ class NodeItem(QGraphicsItem):
         fm = QFontMetricsF(self._font)
         pad = theme.ROW_PAD
         mid = int(Qt.AlignmentFlag.AlignVCenter)
+
+        if row.kind == "group":
+            scene = self.gscene()
+            n = scene.group_size(self.node.id) if scene is not None else 0
+            painter.setPen(theme.NODE_TEXT_DIM)
+            painter.drawText(
+                QRectF(pad, row.y, self.width - 2 * pad, theme.ROW_HEIGHT),
+                mid | int(Qt.AlignmentFlag.AlignLeft),
+                f"▸  {n} node{'s' if n != 1 else ''} inside · double-click",
+            )
+            return
 
         if row.kind == "advanced":
             n = sum(1 for r in self.rows if r.kind == "input" and r.sdef and r.sdef.meta.get("advanced"))
@@ -844,6 +859,17 @@ class NodeItem(QGraphicsItem):
         self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        scene = self.gscene()
+        if (
+            scene is not None
+            and scene.is_group_node(self.node.id)
+            and not self.chevron_rect().contains(event.pos())
+        ):
+            row = self.row_at(event.pos())
+            if row is None or not (self.has_field(row) and self.field_rect(row).contains(event.pos())):
+                scene.enter_group(self)  # anywhere but a value field, header included
+                event.accept()
+                return
         if event.pos().y() < theme.HEADER_HEIGHT and not self.chevron_rect().contains(event.pos()):
             self.open_title_editor()
             event.accept()

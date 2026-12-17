@@ -1004,6 +1004,14 @@ class GraphScene(QGraphicsScene):
         node = self.graph.nodes.get(node_id)
         return node is not None and nodegroups.group_id_of(node.type_id) in self.graph.groups
 
+    def group_size(self, node_id: str) -> int:
+        """Nodes inside a group node (not counting Group Input / Output)."""
+        node = self.graph.nodes.get(node_id)
+        group = self.graph.groups.get(nodegroups.group_id_of(node.type_id) or "") if node else None
+        if group is None:
+            return 0
+        return sum(1 for n in group.graph.nodes.values() if n.type_id not in nodegroups.IO_TYPES)
+
     def enter_group(self, item: NodeItem) -> None:
         """Show the inside of a group node (double-click or Tab)."""
         if self.is_group_node(item.node.id):

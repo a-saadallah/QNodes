@@ -863,6 +863,34 @@ run_and_wait()
 assert gs.node_items["cen"].status in ("ok", "cached") and gs.node_items["v"].status in ("ok", "cached")
 gs.undo_stack.undo()
 assert gs.root.groups and gnode.id in gs.graph.nodes
+# nodes with no links: the group node has no sockets, but still a body, and any
+# double-click on it (the header too) opens it
+loose_a = gs.add_node("native:centroids", QPointF(0, 900))
+loose_b = gs.add_node("native:buffer", QPointF(300, 900))
+gs.clearSelection()
+loose_a.setSelected(True)
+loose_b.setSelected(True)
+loose = gs.group_selected()
+assert not loose.node_type.inputs and not loose.node_type.outputs
+assert loose.height > theme.HEADER_HEIGHT + theme.ROW_HEIGHT / 2, loose.height
+assert gs.group_size(loose.node.id) == 2
+
+
+class _DoubleClick:  # what NodeItem reads from a QGraphicsSceneMouseEvent
+    def __init__(self, pos):
+        self._pos = pos
+
+    def pos(self):
+        return self._pos
+
+    def accept(self):
+        pass
+
+
+loose.mouseDoubleClickEvent(_DoubleClick(QPointF(loose.width / 2, theme.HEADER_HEIGHT / 2)))  # header
+pump()
+assert gs.path == [loose.node.id], gs.path
+gs.exit_group()
 print("node groups ok")
 
 # --- trust: graphs from a project or file ask once before writing files, running tools, ... ---
