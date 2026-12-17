@@ -829,8 +829,7 @@ class QNodesDock(QDockWidget):
             tab.scene.schemas.clear()  # preview layers must go before QGIS shuts down
 
     def _finished(self, task: GraphTask) -> None:
-        runtime.reclaim(task.resources.get(runtime.LAYER_KEY, {}).values())
-        task.resources.clear()
+        runtime.free_resources(task.resources)
         tab = task.tab if task.tab in self.tabs else None
         if tab is not None:
             # Before another run can start: note the fields/bands of every result for the pickers.

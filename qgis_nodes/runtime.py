@@ -36,6 +36,7 @@ LAYER_KEY = "layers"
 TRANSFORM_KEY = "transform_context"
 ELLIPSOID_KEY = "ellipsoid"
 PROJECT_CRS_KEY = "project_crs"  # Processing falls back to it ("ProjectCrs", extents without a CRS)
+DISCARD_KEY = "discard"  # layers made during a run that are no longer needed: freed after the run
 INPUT_TYPES = {"qnodes.vector_input", "qnodes.raster_input", "qnodes.pointcloud_input"}
 
 
@@ -120,6 +121,12 @@ def project_layer(ctx: NodeContext, ref: str) -> QgsMapLayer | None:
     return adopt(layer) if layer is not None else None
 
 
+def discard_later(ctx: NodeContext, layer: QgsMapLayer) -> None:
+    """A layer the run no longer needs. It is kept until the run is over and then
+    freed by the main thread (`free_resources`), never in the middle of a run."""
+    ctx.resources.setdefault(DISCARD_KEY, []).append(layer)
+
+
 def make_context(ctx: NodeContext | None, with_project: bool = False) -> QgsProcessingContext:
     """A processing context. It only gets the project (which lives in the main thread)
     when `with_project` is set, and that is only done for calls made on the main thread."""
@@ -148,6 +155,7 @@ def release(engine, results: dict, resources: dict | None = None) -> None:
     outputs_list += [r.outputs for r in results.values()]
     if resources:
         outputs_list.append(resources.get(LAYER_KEY, {}))
+        outputs_list.append({DISCARD_KEY: resources.get(DISCARD_KEY, [])})
     seen: set[int] = set()
     for outputs in outputs_list:
         for layer in _layers_in(outputs):
@@ -166,6 +174,14 @@ def reclaim(layers) -> None:
     for layer in layers:
         if isinstance(layer, QgsMapLayer) and layer.thread() is None:
             layer.moveToThread(main)
+
+
+def free_resources(resources: dict) -> None:
+    """Main thread, after a run: take back the run's layer copies and discarded
+    layers, then let them go (they are destroyed in the main thread)."""
+    reclaim(resources.get(LAYER_KEY, {}).values())
+    reclaim(resources.get(DISCARD_KEY, []))
+    resources.clear()
 
 
 def dispose(engine) -> None:

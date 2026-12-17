@@ -179,7 +179,15 @@ def sample_outputs(ctx: NodeContext, node_type: NodeType, outputs: dict[str, Any
                 value = _resolve_layer(value, cls, ctx)  # a result written to a file
             except ValueError:
                 return value
-        return sampler(value, ctx.sampling, ctx) if isinstance(value, cls) else value
+        if not isinstance(value, cls):
+            return value
+        sample = sampler(runtime.adopt(value), ctx.sampling, ctx)
+        if sample is not value:
+            # Keep the full layer until the run is over; the main thread frees it then.
+            # Freed here, in the middle of the run, the Viewer's copy of the sample
+            # could later turn up deleted ("wrapped C/C++ object ... has been deleted").
+            runtime.discard_later(ctx, value)
+        return sample
 
     out = dict(outputs)
     for o in node_type.outputs:

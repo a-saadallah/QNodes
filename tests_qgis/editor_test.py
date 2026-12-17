@@ -402,6 +402,41 @@ for name in ("trees.gpkg", "trees.shp"):
 assert not glob.glob(os.path.join(out_dir, ".qnodes-export-*")), "temporary export folders left behind"
 print("stop and export ok")
 
+# --- previews of a node that makes data (random points): every sample mode, again and again ---
+# Freeing the full layer in the middle of a run once left the Viewer's copy deleted
+# ("wrapped C/C++ object of type QgsVectorLayer has been deleted"), now and then.
+import traceback  # noqa: E402
+
+from qnodes.core.graph import Graph  # noqa: E402
+
+caught = []
+sys.excepthook = lambda t, v, tb: caught.append("".join(traceback.format_exception(t, v, tb)))
+gen_graph = Graph(reg)
+gen_graph.add_node(
+    "native:randompointsinextent",
+    id="rp",
+    values={"EXTENT": "0,1000,0,1000 [EPSG:3857]", "POINTS_NUMBER": 200, "TARGET_CRS": "EPSG:3857"},
+)
+gen_graph.add_node("qnodes.viewer", id="v")
+gen_graph.connect("rp", "OUTPUT", "v", "layer")
+gen_tab = dock._add_tab("Generated", gen_graph)
+pump()
+counts = {}
+for _ in range(5):
+    for i in range(dock.mode_combo.count()):
+        dock.mode_combo.setCurrentIndex(i)
+        if dock.mode_combo.currentData() == "first_n":
+            dock.fraction_spin.setValue(10)
+        run_and_wait()
+        shown_layer = QgsProject.instance().mapLayer(dock.viewer_layers.get((gen_tab.id, "v"), ""))
+        counts[dock.mode_combo.currentText()] = shown_layer.featureCount() if shown_layer else None
+    dock.cancel()  # also free what the runs left behind between rounds
+sys.excepthook = sys.__excepthook__
+print("generated previews:", counts)
+assert not caught, caught[0]
+assert counts["First N features"] == 10 and counts["Full data"] == 200, counts
+assert 10 <= counts["Random %"] <= 40 and counts["Preview region"] == 20, counts
+
 dock.shutdown()
 QgsProject.instance().clear()
 

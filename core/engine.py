@@ -132,6 +132,7 @@ class Engine:
         `on_result(node_id, result)` as soon as it has a result (progress display).
         """
         unchanged = unchanged or {}
+        resources = resources if resources is not None else {}  # one dict shared by all nodes
         if mode == RunMode.FULL or sampling is None:
             sampling = SamplingSettings.full()
         is_preview = not sampling.is_full
@@ -282,7 +283,7 @@ class Engine:
                 feedback=feedback,
                 config=self.config,
                 node_id=node_id,
-                resources=resources or {},
+                resources=resources,
             )
             start = time.perf_counter()
             try:
