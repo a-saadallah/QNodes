@@ -459,8 +459,17 @@ ist. QNodes rechnet diese und alles, was sie brauchen, und sonst nichts.</p>
     nach dem Viewer benannt und tragen das Stichproben-Etikett, z. B. <code>Viewer [PREVIEW 10%]</code>. Löschen oder Trennen des Viewers
     entfernt seinen Layer. <kbd>Strg</kbd>+<kbd>Shift</kbd>+Klick auf einen beliebigen Node zeigt ihn im Viewer (wiederholen schaltet durch seine Ausgänge).
     Ihr könnt mehrere Viewer haben. Eure eigene Gestaltung eines Vorschaulayers bleibt beim Neurechnen erhalten (siehe <a href="#styling">Stile &amp; Beschriftungen</a>).</td></tr>
-  <tr><td><b>Export</b></td><td>Schreibt seine Eingabe in eine Datei (Vektor: jedes OGR-Format nach Endung, z. B. <code>.gpkg</code>, <code>.shp</code>;
-    Raster: z. B. <code>.tif</code>). Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden. Das Aussehen aus Style- und Labels-Nodes wird mit der Datei gespeichert.</td></tr>
+  <tr><td><b>Export</b></td><td>Schreibt seine Eingabe in eine Datei. Er läuft nur mit <b>Run full</b>, damit Vorschaudaten nie auf die Festplatte geschrieben werden.
+    <ul>
+      <li><b>Path</b>: anklicken öffnet einen Speichern-Dialog; der dort gewählte Dateityp setzt auch <b>Format</b>.</li>
+      <li><b>Format</b>: GeoPackage, Shapefile, GeoJSON, FlatGeobuf, GeoParquet, CSV (Geometrie als WKT), KML, DXF für Vektoren;
+        GeoTIFF, Cloud-optimized GeoTIFF, ERDAS Imagine für Raster. Die passende Endung wird an den Dateinamen angehängt
+        (<code>strassen</code> → <code>strassen.gpkg</code>) und ersetzt eine andere bekannte Endung.</li>
+      <li><b>Automatic</b> (Standard) nimmt den Typ aus der Endung des Dateinamens; ohne Endung wird ein GeoPackage (Vektor)
+        oder ein GeoTIFF (Raster) geschrieben.</li>
+      <li>Im Log steht, wohin die Datei geschrieben wurde (<i>Exported to …</i>).</li>
+      <li>Das Aussehen aus Style- und Labels-Nodes wird mit der Datei gespeichert.</li>
+    </ul></td></tr>
 </table>
 <div class="warn"><b>Eure Daten sind sicher</b> QNodes bearbeitet nie eure Layer oder euer Projekt. Jeder Node schreibt neue, temporäre Ergebnisse;
 nur der Export schreibt Dateien, und nur dorthin, wo ihr es festlegt.</div>

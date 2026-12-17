@@ -780,6 +780,9 @@ class GraphScene(QGraphicsScene):
     def browse_file(self, item: NodeItem, sdef: SocketDef) -> None:
         if sdef.meta.get("widget") == "folder":
             path = QFileDialog.getExistingDirectory(None, sdef.display_name)
+        elif sdef.meta.get("format_input"):
+            self.choose_export_file(item, sdef)
+            return
         elif sdef.meta.get("widget") == "save_file" or sdef.meta.get("processing_type", "").endswith(
             "Destination"
         ):
@@ -788,6 +791,37 @@ class GraphScene(QGraphicsScene):
             path, _ = QFileDialog.getOpenFileName(None, sdef.display_name, "", sdef.meta.get("filter", ""))
         if path:
             self.set_value(item.node.id, sdef.name, path)
+
+    def choose_export_file(self, item: NodeItem, sdef: SocketDef) -> None:
+        """Save dialog listing the export formats; sets the path and the Format in one step."""
+        from qgis.core import QgsRasterLayer
+
+        from ..qgis_nodes import io_nodes
+
+        format_name = sdef.meta["format_input"]
+        node = item.node
+        current = io_nodes.export_format(node.values.get(format_name))
+        upstream = self.upstream_layers(node.id, "layer")
+        kind = "raster" if upstream and isinstance(upstream[0], QgsRasterLayer) else "vector"
+        if current is not None:
+            kind = current.kind
+        formats = [f for f in io_nodes.EXPORT_FORMATS if f.kind == kind]
+        formats += [f for f in io_nodes.EXPORT_FORMATS if f.kind != kind]
+        filters = [f.file_filter for f in formats]
+        chosen_filter = (current or formats[0]).file_filter
+        start = str(node.values.get(sdef.name) or "")
+        path, picked = QFileDialog.getSaveFileName(
+            self.dialog_parent(), "Export to", start, ";;".join(filters), chosen_filter
+        )
+        if not path:
+            return
+        fmt = next((f for f in formats if f.file_filter == picked), None)
+        values: dict[str, Any] = {sdef.name: path}
+        if fmt is not None:
+            if not path.lower().endswith(fmt.extension):
+                values[sdef.name] = path + fmt.extension
+            values[format_name] = fmt.choice
+        self.set_values(node.id, values, "Choose export file")
 
     # ---- upstream layers (field / band / expression pickers, parameter panel) ---------
 

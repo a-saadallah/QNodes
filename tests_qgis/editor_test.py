@@ -402,6 +402,97 @@ for name in ("trees.gpkg", "trees.shp"):
 assert not glob.glob(os.path.join(out_dir, ".qnodes-export-*")), "temporary export folders left behind"
 print("stop and export ok")
 
+# --- Export formats: the Format field, a file name without an ending, the save dialog ---
+from qgis.core import QgsRasterLayer  # noqa: E402
+
+fmt = {f.name: f.choice for f in io_nodes.EXPORT_FORMATS}
+assert {"GeoPackage", "Shapefile", "GeoJSON", "CSV, geometry as WKT", "GeoTIFF"} <= set(fmt), fmt
+cases = [
+    ("vec", io_nodes.AUTOMATIC, "vec.gpkg"),  # the reported case: no ending
+    ("vec", fmt["Shapefile"], "vec.shp"),
+    ("vec.shp", fmt["GeoPackage"], "vec.gpkg"),  # the chosen format wins over a known ending
+    ("v.2026", fmt["GeoJSON"], "v.2026.geojson"),  # an unknown ending is kept, the format's added
+    ("pts.csv", fmt["CSV, geometry as WKT"], "pts.csv"),
+    ("pts.fgb", io_nodes.AUTOMATIC, "pts.fgb"),
+]
+for name, choice, expected in cases:
+    res = io_nodes._export(
+        export_ctx(), {"layer": pts, "path": os.path.join(out_dir, name), "format": choice}
+    )
+    assert res["path"] == os.path.join(out_dir, expected), (name, res)
+    assert QgsVectorLayer(res["path"], "t", "ogr").featureCount() == 2000, res
+with open(os.path.join(out_dir, "pts.csv"), encoding="utf-8") as f:
+    head = f.readline() + f.readline()
+assert "WKT" in head.upper() and "POINT" in head.upper(), head
+for name, choice, words in [
+    ("x.xyz2", io_nodes.AUTOMATIC, "Choose a Format"),
+    ("x", fmt["GeoTIFF"], "raster format"),
+    ("", io_nodes.AUTOMATIC, "Choose where to save"),
+]:
+    try:
+        io_nodes._export(
+            export_ctx(),
+            {"layer": pts, "path": os.path.join(out_dir, name) if name else "", "format": choice},
+        )
+        raise AssertionError(f"{name!r} must be refused")
+    except ValueError as exc:
+        assert words in str(exc), exc
+dem_src = os.path.join(out_dir, "dem_src.tif")
+import processing  # noqa: E402
+
+processing.run(
+    "gdal:rasterize",
+    {
+        "INPUT": pts,
+        "BURN": 1,
+        "UNITS": 0,
+        "WIDTH": 20,
+        "HEIGHT": 20,
+        "EXTENT": pts.extent(),
+        "OUTPUT": dem_src,
+    },
+)
+dem = QgsRasterLayer(dem_src, "dem", "gdal")
+res = io_nodes._export(
+    export_ctx(), {"layer": dem, "path": os.path.join(out_dir, "dem_out"), "format": io_nodes.AUTOMATIC}
+)
+assert res["path"].endswith("dem_out.tif") and QgsRasterLayer(res["path"], "d", "gdal").isValid(), res
+if "Cloud-optimized GeoTIFF" in fmt:
+    res = io_nodes._export(
+        export_ctx(),
+        {"layer": dem, "path": os.path.join(out_dir, "cog"), "format": fmt["Cloud-optimized GeoTIFF"]},
+    )
+    from osgeo import gdal  # noqa: E402
+
+    info = gdal.Info(res["path"])
+    assert "LAYOUT=COG" in info, info[-400:]
+del dem
+
+# the save dialog: the picked file type sets Format and the ending, as one undo step
+from qnodes.ui import scene as scene_module  # noqa: E402
+
+exp_node = scene.add_node("qnodes.export", QPointF(1200, 0))
+pump()
+seen_filters = {}
+
+
+def fake_save(parent, title, start, filters, selected):
+    seen_filters["filters"], seen_filters["selected"] = filters, selected
+    return os.path.join(out_dir, "roads"), fmt["Shapefile"].split(" (")[0] + " (*.shp)"
+
+
+real_save = scene_module.QFileDialog.getSaveFileName
+scene_module.QFileDialog.getSaveFileName = fake_save
+try:
+    scene.browse_file(exp_node, exp_node.node_type.input("path"))
+finally:
+    scene_module.QFileDialog.getSaveFileName = real_save
+values = scene.graph.nodes[exp_node.node.id].values
+assert values["path"] == os.path.join(out_dir, "roads.shp") and values["format"] == fmt["Shapefile"], values
+assert seen_filters["selected"] == "GeoPackage (*.gpkg)" and "GeoTIFF (*.tif)" in seen_filters["filters"]
+assert scene.undo_stack.undoText() == "Choose export file"
+print("export formats ok")
+
 # --- drop a node onto a link: it is inserted (one undo step); Alt or a misfit leaves the link alone ---
 from qnodes.core.graph import Graph  # noqa: E402
 

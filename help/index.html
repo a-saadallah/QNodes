@@ -455,8 +455,17 @@ connected. QNodes runs them and everything they need, and nothing else.</p>
     named after the Viewer and carry the sample label, e.g. <code>Viewer [PREVIEW 10%]</code>. Deleting or disconnecting the Viewer
     removes its layer. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click any node to show it in the Viewer (repeat to cycle through its outputs).
     You can have several Viewers. Your own styling of a preview layer is kept when it is recalculated (see <a href="#styling">Styles &amp; labels</a>).</td></tr>
-  <tr><td><b>Export</b></td><td>Writes its input to a file (vector: any OGR format by extension, e.g. <code>.gpkg</code>, <code>.shp</code>;
-    raster: e.g. <code>.tif</code>). It only runs with <b>Run full</b>, so preview data is never written to disk. The look set by Style and Labels nodes is saved with the file.</td></tr>
+  <tr><td><b>Export</b></td><td>Writes its input to a file. It only runs with <b>Run full</b>, so preview data is never written to disk.
+    <ul>
+      <li><b>Path</b>: click it to open a save dialog; the file type you pick there also sets <b>Format</b>.</li>
+      <li><b>Format</b>: GeoPackage, Shapefile, GeoJSON, FlatGeobuf, GeoParquet, CSV (geometry as WKT), KML, DXF for vectors;
+        GeoTIFF, Cloud-optimized GeoTIFF, ERDAS Imagine for rasters. The right ending is added to the file name
+        (<code>roads</code> → <code>roads.gpkg</code>), and replaces another known one.</li>
+      <li><b>Automatic</b> (the default) takes the type from the file name's ending; without an ending it writes a GeoPackage (vector)
+        or a GeoTIFF (raster).</li>
+      <li>The Log says where the file was written (<i>Exported to …</i>).</li>
+      <li>The look set by Style and Labels nodes is saved with the file.</li>
+    </ul></td></tr>
 </table>
 <div class="warn"><b>Your data is safe</b> QNodes never edits your layers or project. Every node writes new, temporary results;
 only Export writes files, and only where you tell it to.</div>

@@ -238,11 +238,139 @@ def _plain_file(path: str) -> bool:
     )
 
 
-def _write(layer, path: str, ctx: NodeContext) -> str:
+# ---- export formats ----------------------------------------------------------------------
+
+
+class ExportFormat:
+    def __init__(self, name: str, extension: str, kind: str, driver: str, options: dict | None = None):
+        self.name, self.extension, self.kind, self.driver = name, extension, kind, driver
+        self.options = options or {}  # extra Processing parameters for the writer
+
+    @property
+    def choice(self) -> str:
+        return f"{self.name} ({self.extension})"
+
+    @property
+    def file_filter(self) -> str:
+        return f"{self.name} (*{self.extension})"
+
+
+AUTOMATIC = "Automatic (from the file name)"
+STAGE_NAME = "export"  # file name used while writing, before the file is moved into place
+_ALL_FORMATS = [
+    ExportFormat("GeoPackage", ".gpkg", "vector", "GPKG"),
+    ExportFormat("Shapefile", ".shp", "vector", "ESRI Shapefile"),
+    ExportFormat("GeoJSON", ".geojson", "vector", "GeoJSON"),
+    ExportFormat("FlatGeobuf", ".fgb", "vector", "FlatGeobuf"),
+    ExportFormat("GeoParquet", ".parquet", "vector", "Parquet"),
+    ExportFormat("CSV, geometry as WKT", ".csv", "vector", "CSV", {"LAYER_OPTIONS": "GEOMETRY=AS_WKT"}),
+    ExportFormat("KML", ".kml", "vector", "KML"),
+    ExportFormat("DXF", ".dxf", "vector", "DXF"),
+    ExportFormat("GeoTIFF", ".tif", "raster", "GTiff"),
+    ExportFormat("Cloud-optimized GeoTIFF", ".tif", "raster", "COG"),
+    ExportFormat("ERDAS Imagine", ".img", "raster", "HFA"),
+]
+DEFAULT_EXTENSION = {"vector": ".gpkg", "raster": ".tif"}  # Automatic, file name without an ending
+
+
+def _driver_available(fmt: ExportFormat) -> bool:
+    try:
+        from osgeo import gdal, ogr
+    except ImportError:  # pragma: no cover
+        return True
+    lookup = ogr.GetDriverByName if fmt.kind == "vector" else gdal.GetDriverByName
+    return lookup(fmt.driver) is not None
+
+
+EXPORT_FORMATS = [f for f in _ALL_FORMATS if _driver_available(f)]
+
+
+def export_format(choice: Any) -> ExportFormat | None:
+    """The format for a Format choice (None: automatic)."""
+    return next((f for f in EXPORT_FORMATS if choice in (f.choice, f.name)), None)
+
+
+def _kind(layer) -> str:
+    return "raster" if isinstance(layer, QgsRasterLayer) else "vector"
+
+
+def _known_extension(ext: str, kind: str) -> bool:
+    from qgis.core import QgsRasterFileWriter, QgsVectorFileWriter
+
+    if not ext:
+        return False
+    if kind == "raster":
+        return bool(QgsRasterFileWriter.driverForExtension(ext.lstrip(".")))
+    return bool(QgsVectorFileWriter.driverForExtension(ext.lstrip(".")))
+
+
+def export_target(path: str, choice: Any, layer) -> tuple[str, ExportFormat | None]:
+    """The file to write and its format, from the Path and Format fields.
+
+    Automatic: the file name's ending decides; without one, GeoPackage (vector)
+    or GeoTIFF (raster). A chosen format replaces an ending GDAL knows
+    (roads.shp -> roads.gpkg) and is added to any other name (roads -> roads.gpkg).
+    """
+    kind = _kind(layer)
+    fmt = export_format(choice)
+    stem, ext = os.path.splitext(path)
+    if fmt is None:
+        if not ext:
+            return path + DEFAULT_EXTENSION[kind], None
+        if not _known_extension(ext, kind):
+            names = ", ".join(sorted({f.extension for f in EXPORT_FORMATS if f.kind == kind}))
+            raise ValueError(
+                f"'{ext}' is not a {kind} file type QGIS can write. Choose a Format on the node, "
+                f"or end the file name with one of: {names}"
+            )
+        return path, None
+    if fmt.kind != kind:
+        raise ValueError(
+            f"{fmt.name} is a {fmt.kind} format, but this is a {kind} layer. Choose another Format."
+        )
+    if ext.lower() == fmt.extension:
+        return path, fmt
+    if ext and (_known_extension(ext, "vector") or _known_extension(ext, "raster")):
+        return stem + fmt.extension, fmt
+    return path + fmt.extension, fmt
+
+
+def _write_raster(layer: QgsRasterLayer, path: str, ctx: NodeContext, fmt: ExportFormat | None) -> str:
+    """GDAL directly: it reports errors (Processing's gdal tools fail silently) and can be stopped."""
+    from osgeo import gdal
+    from qgis.core import QgsRasterFileWriter
+
+    driver = fmt.driver if fmt is not None else ""
+    driver = (
+        driver or QgsRasterFileWriter.driverForExtension(os.path.splitext(path)[1].lstrip(".")) or "GTiff"
+    )
+
+    def progress(done, _message, _data):
+        if ctx.feedback is not None:
+            ctx.feedback.setProgress(100.0 * done)
+        return 0 if ctx.is_canceled() else 1
+
+    gdal.ErrorReset()
+    ds = gdal.Translate(path, layer.source(), options=gdal.TranslateOptions(format=driver, callback=progress))
+    if ds is None:
+        if ctx.is_canceled():
+            raise RuntimeError("canceled")
+        reason = gdal.GetLastErrorMsg() or "unknown GDAL error"
+        raise RuntimeError(f"could not write the raster ({driver}): {reason}")
+    ds = None  # closes and finishes the file
+    return path
+
+
+def _write(layer, path: str, ctx: NodeContext, fmt: ExportFormat | None = None, layer_name: str = "") -> str:
+    options = dict(fmt.options) if fmt is not None else {}
+    if isinstance(layer, QgsRasterLayer) and layer.providerType() == "gdal":
+        return _write_raster(layer, path, ctx, fmt)
     if isinstance(layer, QgsRasterLayer):
-        result = _run("gdal:translate", {"INPUT": layer, "OUTPUT": path}, ctx)
+        result = _run("gdal:translate", {"INPUT": layer, "OUTPUT": path, **options}, ctx)
     elif isinstance(layer, QgsVectorLayer):
-        result = _run("native:savefeatures", {"INPUT": layer, "OUTPUT": path}, ctx)
+        if layer_name:
+            options["LAYER_NAME"] = layer_name  # the name inside e.g. a GeoPackage
+        result = _run("native:savefeatures", {"INPUT": layer, "OUTPUT": path, **options}, ctx)
     else:
         raise TypeError(f"cannot export {type(layer).__name__}")
     out = result.get("OUTPUT") if isinstance(result, dict) else None
@@ -261,19 +389,27 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     layer, path = inp["layer"], str(inp["path"] or "")
     if not isinstance(layer, (QgsRasterLayer, QgsVectorLayer)):
         raise TypeError(f"cannot export {type(layer).__name__}")
+    if not path.strip():
+        raise ValueError("Choose where to save: click Path on the Export node")
     if not _plain_file(path):
         written = _write(layer, path, ctx)  # databases write their own transactions
         return {"path": written}
+    path, fmt = export_target(path, inp.get("format"), layer)
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(prefix=".qnodes-export-", dir=folder)
+    final = os.path.join(folder, os.path.basename(path))
+    final_stem, ext = os.path.splitext(os.path.basename(path))
     try:
-        written = _write(layer, os.path.join(stage, os.path.basename(path)), ctx)
+        # Written under a plain name: Processing reads "v1.2.gpkg" as type "2.gpkg".
+        staged = os.path.join(stage, STAGE_NAME + ext)
+        written = _write(layer, staged, ctx, fmt, layer_name=final_stem)
         if inp.get("style", True) and not ctx.is_canceled():
             styling.write_style(layer, written)  # inside a GeoPackage, else a .qml beside the file
         if ctx.is_canceled():
             raise RuntimeError("canceled before the file was complete; the destination was not changed")
-        final = os.path.join(folder, os.path.basename(written))
+        if not os.path.exists(staged):
+            raise RuntimeError(f"nothing was written for {final}; see the Log for the reason")
         if final.lower().endswith(".shp"):
             # Old index or sidecar files of a previous shapefile would not match the new one.
             stem = final[:-4]
@@ -282,11 +418,14 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
                     os.remove(stem + ext)
         try:
             for name in os.listdir(stage):
-                os.replace(os.path.join(stage, name), os.path.join(folder, name))
+                # export.shp, export.dbf, export.qml, ... -> <your name>.shp, ...
+                target = final_stem + name[len(STAGE_NAME) :] if name.startswith(STAGE_NAME + ".") else name
+                os.replace(os.path.join(stage, name), os.path.join(folder, target))
         except PermissionError:
             raise RuntimeError(
                 f"cannot replace {final}: it is open in QGIS or another program. Close it and run again."
             ) from None
+        ctx.log(f"Exported to {final}")
         return {"path": final}
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -350,9 +489,25 @@ def register(registry: NodeRegistry) -> None:
             id=EXPORT_TYPE_ID,
             label="Export",
             category="Output",
+            description=(
+                "Write the layer to a file with 'Run full'. Format: Automatic takes the type from the "
+                "file name's ending (none: GeoPackage for vectors, GeoTIFF for rasters), or choose one."
+            ),
             inputs=[
                 SocketDef("layer", T.ANY),
-                SocketDef("path", T.FILE, meta={"widget": "save_file"}),
+                SocketDef(
+                    "path",
+                    T.FILE,
+                    label="Path",
+                    meta={"widget": "save_file", "format_input": "format"},
+                ),
+                SocketDef(
+                    "format",
+                    T.STRING,
+                    label="Format",
+                    default=AUTOMATIC,
+                    meta={"choices": [AUTOMATIC, *(f.choice for f in EXPORT_FORMATS)]},
+                ),
                 # The look set by Style / Labels nodes: inside a GeoPackage, else a .qml beside the file.
                 SocketDef("style", T.BOOL, label="Save style", default=True, meta={"advanced": True}),
             ],
