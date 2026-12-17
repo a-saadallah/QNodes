@@ -135,6 +135,10 @@ Both are versioned from day one because other people will write graphs and packs
 - QGIS enums that moved to `Qgis.*` in 3.36 go through `compat.py`.
 - CI runs the QGIS tests in the official Docker images: 3.28 (oldest supported), 3.40 and
   `latest` (QGIS 4 / Qt6).
+- QGIS 4.4 has no Python `ParametersPanel` any more: the node parameter dialog uses the C++
+  `QgsProcessingParametersWidget` there (`ui/params_dialog.py`). Its field mapping widgets
+  crash if the project is cleared while they exist, so parameter dialogs are deleted at once.
+- `QAction` comes from `QtGui` (Qt6), with a `QtWidgets` fallback (Qt5).
 - Point cloud *sampling* uses the PDAL Processing algorithms, which need QGIS 3.32+.
 
 ## Roadmap
@@ -173,8 +177,10 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Export: Format field and file types; QGIS's own *Save Vector/Raster Layer as…* dialogs
       stored in the node; safe staged writing
 - [x] Drop a node onto a link to insert it; add-node search grouped by topic
-- [ ] Checked by hand on QGIS 4 (Qt6), Linux and macOS (CI runs the tests on Linux with
-      QGIS 3.28, 3.40 and the latest image)
+- [x] QGIS 4.4 (Qt 6.11) on Windows: every QGIS test passes, and the desktop app loads the
+      plugin, runs a graph and unloads it
+- [ ] Checked by hand on Linux and macOS (CI runs the tests on Linux with QGIS 3.28, 3.40 and
+      the latest image)
 
 **Phase 2: vector power**
 - [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)

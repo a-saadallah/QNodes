@@ -1165,7 +1165,9 @@ class GraphScene(QGraphicsScene):
         try:
             dlg.exec()
         finally:
-            dlg.deleteLater()  # frees its preview layers
+            from qgis.PyQt import sip
+
+            sip.delete(dlg)  # now, not later: frees its preview layers (and QGIS 4 widgets, see the dialog)
 
     def edit_field(self, item: NodeItem, sdef: SocketDef, screen_pos, alt: bool = False) -> bool:
         """Open the special editor for a field, if it has one. Returns False for plain fields."""

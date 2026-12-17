@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from qgis.core import QgsApplication, QgsProject
 from qgis.gui import QgsMessageBar
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import (
     QApplication,
@@ -72,7 +73,10 @@ def _keep_until_destroyed(dialog: QDialog, alg) -> None:
 
 
 def _panel_class():
-    from processing.gui.ParametersPanel import ParametersPanel  # needs Processing loaded
+    try:
+        from processing.gui.ParametersPanel import ParametersPanel  # QGIS 3 (needs Processing loaded)
+    except ImportError:  # QGIS 4: the panel is QGIS's C++ widget
+        return _panel_class_qgis4()
 
     from ..qgis_nodes.processing_nodes import _has_flag
 
@@ -90,6 +94,57 @@ def _panel_class():
                 if param.isDestination() or _has_flag(param, "Hidden"):
                     continue
                 wrapper = self.wrappers.get(param.name())
+                if wrapper is not None:
+                    parameters[param.name()] = wrapper.parameterValue()
+            return self.algorithm().preprocessParameters(parameters)
+
+    return InputsPanel
+
+
+def _panel_class_qgis4():
+    """QGIS 4 (4.4+): QgsProcessingParametersWidget, with the few names the dialog uses
+    (``wrappers`` as a dict by parameter name, ``processing_context``)."""
+    from qgis.core import QgsProcessingContext
+    from qgis.gui import QgsProcessingContextGenerator, QgsProcessingParametersWidget
+
+    from ..qgis_nodes.processing_nodes import _has_flag
+
+    class ContextGenerator(QgsProcessingContextGenerator):
+        def __init__(self, context):
+            super().__init__()
+            self.context = context
+
+        def processingContext(self):  # noqa: N802 (QGIS API)
+            return self.context
+
+    class InputsPanel(QgsProcessingParametersWidget):
+        """QGIS's parameter panel, reporting input values only (see the QGIS 3 class)."""
+
+        def __init__(self, parent, alg):
+            super().__init__(
+                alg, False, None, getattr(parent, "bar", None), parent
+            )  # (alg, in place, layer, bar, parent)
+            self.processing_context = QgsProcessingContext()
+            self.processing_context.setProject(QgsProject.instance())
+            self.processing_context.setTransformContext(QgsProject.instance().transformContext())
+            self._generator = ContextGenerator(self.processing_context)  # must outlive the panel's use
+            self.registerProcessingContextGenerator(self._generator)
+            self.wrappers = {}  # QGIS calls createProcessingParameters while it builds the widgets
+            self.initWidgets()
+            self.wrappers = {
+                w.parameterDefinition().name(): w for w in QgsProcessingParametersWidget.wrappers(self)
+            }
+
+        def createProcessingParameters(self, flags=None):  # noqa: N802 (QGIS API)
+            # Called from C++: an exception here would crash QGIS, so never raise.
+            parameters = {}
+            wrappers = getattr(self, "wrappers", None) or {
+                w.parameterDefinition().name(): w for w in QgsProcessingParametersWidget.wrappers(self)
+            }
+            for param in self.algorithm().parameterDefinitions():
+                if param.isDestination() or _has_flag(param, "Hidden"):
+                    continue
+                wrapper = wrappers.get(param.name())
                 if wrapper is not None:
                     parameters[param.name()] = wrapper.parameterValue()
             return self.algorithm().preprocessParameters(parameters)
@@ -122,6 +177,9 @@ class ParametersDialog(QDialog):
         self._linked: set[str] = set()
         self._fixed: set[str] = set()  # shown, not editable here
         self._fill()
+        # QGIS 4.4's field mapping widgets crash when the project is cleared while they
+        # exist: drop the panel first if that happens before this dialog is deleted.
+        QgsProject.instance().aboutToBeCleared.connect(self._drop_panel)
 
         layout = QVBoxLayout(self)
         intro = QLabel(alg.shortHelpString() or alg.shortDescription() or "")
@@ -228,3 +286,8 @@ class ParametersDialog(QDialog):
     def accept(self) -> None:
         self.scene.set_values(self.node.id, self.values(), f"Edit {self.node_type.label}")
         super().accept()
+
+    def _drop_panel(self) -> None:
+        panel = getattr(self, "panel", None)
+        if panel is not None and not sip.isdeleted(panel):
+            sip.delete(panel)
