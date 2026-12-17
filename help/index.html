@@ -657,7 +657,10 @@ Inside a group nothing changes: it runs, previews, caches and stops like the sam
   <tr><td class="key">Drop a link on empty canvas</td><td>Add a node that fits; the search only lists nodes that can connect</td></tr>
   <tr><td class="key">Drag a node onto a link</td><td>Insert it there: the link is highlighted when the node fits (its input takes what the link carries and
     its output fits where the link goes). Works for a node with no links yet. Hold <kbd>Alt</kbd> while dragging to just move it.
-    One <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it.</td></tr>
+    One <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. If there is no room, the nodes after it slide right.</td></tr>
+  <tr><td class="key">Drop or add a node on top of others</td><td>The others slide out of the way (they may push further nodes); the node you
+    placed stays where you put it. Pasted and duplicated nodes go just below what they would cover. One <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+    undoes it all. Switch it off in the settings: <i>Make room for nodes</i>.</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd> + right-drag</td><td>Cut every link you draw across</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click a node</td><td>Show it in the Viewer (repeat: next output)</td></tr>
 </table>

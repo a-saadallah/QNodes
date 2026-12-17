@@ -11,11 +11,11 @@ import copy
 import uuid
 from typing import Any, Callable
 
-from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation, pyqtSignal
 from qgis.PyQt.QtGui import QPainterPath
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
-from ..core import nodegroups
+from ..core import layout, nodegroups
 from ..core.engine import NodeResult, Status
 from ..core.graph import Graph, GraphError, Link
 from ..core.registry import NodeRegistry
@@ -80,6 +80,9 @@ class SnapshotCommand(QUndoCommand):
         self.scene.restore(self.before, self.affects)
 
 
+MAKE_ROOM_KEY = "qnodes/make_room"  # Settings › Editor: other nodes move out of the way
+
+
 class GraphScene(QGraphicsScene):
     # True when the change can alter results (re-run), False for layout only.
     graphEdited = pyqtSignal(bool)  # noqa: N815
@@ -103,6 +106,9 @@ class GraphScene(QGraphicsScene):
         self._moved = False
         # A node dragged onto a link: (node id, link, input name, output name), shown highlighted.
         self._insert: tuple[str, Link, str, str] | None = None
+        self._animating = False  # nodes sliding out of the way (see _move_nodes)
+        self._anim: QVariantAnimation | None = None
+        self._slides: list = []
         self._mouse_drag = self._alt = False  # set while a mouse move is handled
         self._viewer_cycle: dict[str, int] = {}
         self.search_opener: Callable[..., None] | None = None  # set by the view
@@ -205,6 +211,7 @@ class GraphScene(QGraphicsScene):
         self.graphEdited.emit(affects)
 
     def _rebuild(self) -> None:
+        self.finish_animation()
         self._drag = None
         self._insert = None
         self.clear()
@@ -259,12 +266,14 @@ class GraphScene(QGraphicsScene):
             self._create_link_item(link)
 
     def node_moved(self, item: NodeItem) -> None:
-        self._moved = True
+        if not self._animating:  # nodes sliding out of the way are no move by the user
+            self._moved = True
         nid = item.node.id
         for link, li in self.link_items.items():
             if nid in (link.from_node, link.to_node):
                 li.update_path()
-        self._find_insert(item)
+        if not self._animating:  # a sliding node must not clear the link the user is aiming at
+            self._find_insert(item)
 
     # ---- dropping a node onto a link ---------------------------------------------------
 
@@ -353,6 +362,106 @@ class GraphScene(QGraphicsScene):
         self._refresh_linked_inputs({nid, link.to_node})
         return True
 
+    # ---- making room: nodes never end up on top of each other ---------------------------
+
+    @staticmethod
+    def make_room_enabled() -> bool:
+        """Settings › Editor › Make room for nodes (default on)."""
+        from qgis.core import QgsSettings
+
+        return str(QgsSettings().value(MAKE_ROOM_KEY, "true")).lower() in ("true", "1")
+
+    def _rects(self) -> dict[str, layout.Rect]:
+        out = {}
+        for nid, item in self.node_items.items():
+            r = item.sceneBoundingRect()
+            out[nid] = (r.x(), r.y(), r.width(), r.height())
+        return out
+
+    def _settle(self, fixed, extra: dict[str, tuple[float, float]] | None = None) -> None:
+        """Push nodes out from under `fixed` (just placed, they stay); `extra`: moves
+        already decided (insert gap). Changes the model now; the nodes slide there."""
+        if not self.make_room_enabled():
+            return
+        rects = self._rects()
+        moves = dict(extra or {})
+        for nid, (x, y) in moves.items():
+            rects[nid] = (x, y, rects[nid][2], rects[nid][3])
+        moves.update(layout.make_room(rects, [*fixed, *moves]))
+        self._move_nodes(moves)
+
+    def _make_room_for_insert(self, insert: tuple[str, Link, str, str]) -> None:
+        nid, link = insert[0], insert[1]
+        rects = self._rects()
+        src, dst = link.from_node, link.to_node
+        extra = {}
+        if src in rects and dst in rects and nid in rects and rects[src][0] < rects[dst][0]:
+            downstream = {dst} | self.graph.downstream(dst)
+            extra = layout.insert_offset(rects, nid, src, dst, downstream)
+        self._settle([nid], extra)
+
+    def _move_nodes(self, moves: dict[str, tuple[float, float]]) -> None:
+        """Move nodes (top-left of their outline) in the model at once, on screen smoothly."""
+        self.finish_animation()
+        slides = []
+        for nid, (x, y) in moves.items():
+            item = self.node_items.get(nid)
+            if item is None:
+                continue
+            r = item.sceneBoundingRect()
+            start = item.pos()
+            end = QPointF(start.x() + x - r.x(), start.y() + y - r.y())
+            item.node.position = (round(end.x(), 1), round(end.y(), 1))
+            slides.append((item, start, QPointF(*item.node.position)))
+        if not slides:
+            return
+        anim = QVariantAnimation(self)
+        anim.setDuration(160)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+
+        def step(t) -> None:
+            self._animating = True
+            try:
+                for item, a, b in slides:
+                    item.setPos(a + (b - a) * float(t))
+            finally:
+                self._animating = False
+
+        anim.valueChanged.connect(step)
+        anim.finished.connect(lambda: step(1.0))
+        self._slides, self._anim = slides, anim
+        anim.start()
+
+    def _place_clear(self, node_ids: list[str]) -> None:
+        """Pasted or duplicated nodes go below what they would cover, keeping their layout."""
+        if not self.make_room_enabled() or not node_ids:
+            return
+        rects = self._rects()
+        dy = layout.free_offset(rects, node_ids)
+        if dy:
+            for nid in node_ids:
+                item = self.node_items[nid]
+                item.setPos(item.pos() + QPointF(0, dy))
+                item.node.position = (round(item.pos().x(), 1), round(item.pos().y(), 1))
+            self._moved = False
+
+    def finish_animation(self) -> None:
+        """Put sliding nodes where they go now (before reading positions, rebuilding, tests)."""
+        anim, self._anim = getattr(self, "_anim", None), None
+        if anim is None:
+            return
+        anim.stop()
+        self._animating = True
+        try:
+            for item, _, end in getattr(self, "_slides", []):
+                if item.scene() is self:
+                    item.setPos(end)
+        finally:
+            self._animating = False
+        self._slides = []
+
     # =========================================================================
     # recording edits
     # =========================================================================
@@ -394,6 +503,7 @@ class GraphScene(QGraphicsScene):
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         super().mouseReleaseEvent(event)
+        self.finish_animation()
         insert, self._insert = self._insert, None
         if insert is not None:
             li = self.link_items.get(insert[1])
@@ -416,6 +526,10 @@ class GraphScene(QGraphicsScene):
             except Exception:
                 self.restore(before)
                 raise
+        if inserted:
+            self._make_room_for_insert(insert)
+        elif changed:
+            self._settle([i.node.id for i in self.selected_nodes()])
         if changed or inserted:
             text = "Insert node" if inserted else "Move nodes"
             self.undo_stack.push(SnapshotCommand(self, before, self.snapshot(), text, inserted))
@@ -436,6 +550,7 @@ class GraphScene(QGraphicsScene):
             item = self._create_node_item(node)
             self.clearSelection()
             item.setSelected(True)
+            self._settle([node.id])
             return item
 
         label = self.registry.get(type_id).label
@@ -512,6 +627,7 @@ class GraphScene(QGraphicsScene):
             self._rebuild()
             for nid in new_ids:
                 self.node_items[nid].setSelected(True)
+            self._place_clear(new_ids)
 
         self._edit("Paste", do)
 
@@ -761,6 +877,7 @@ class GraphScene(QGraphicsScene):
             self._rebuild()
             self.clearSelection()
             self.node_items[node.id].setSelected(True)
+            self._settle([node.id])
 
         self._edit(f"Add {node_type.label}", do)
 

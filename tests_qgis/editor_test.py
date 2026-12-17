@@ -289,12 +289,16 @@ print("help ok")
 # --- settings dialog: external tool paths (the user's real settings are restored afterwards) ---
 import tempfile
 
+from qgis.core import QgsSettings  # noqa: E402
+
 from qnodes.qgis_nodes import group_library  # noqa: E402
 from qnodes.qgis_nodes.tool_settings import save_tool_config, tool_config
+from qnodes.ui.scene import MAKE_ROOM_KEY, GraphScene  # noqa: E402
 from qnodes.ui.settings_dialog import SettingsDialog
 
 backup = tool_config()
 team_backup = group_library.team_library_dir()  # the user's own setting, put back below
+make_room_backup = QgsSettings().value(MAKE_ROOM_KEY, None)  # likewise
 try:
     save_tool_config({"snap_home": "", "cloudcompare_path": ""})
     home = tempfile.mkdtemp(prefix="qnodes_snap_")
@@ -317,7 +321,9 @@ try:
         dlg.grab().save(os.environ["QNODES_SCREENSHOT"].replace(".png", "_settings.png"))
     team = tempfile.mkdtemp(prefix="qnodes_team_")
     dlg.team_library.setFilePath(team)
+    dlg.make_room.setChecked(False)
     dlg.accept()
+    assert not GraphScene.make_room_enabled()
     assert tool_config().get("snap_home") == home
     assert group_library.team_library_dir() == team and [f[0] for f in group_library.folders()] == [
         group_library.MINE,
@@ -330,7 +336,12 @@ try:
 finally:
     save_tool_config({k: backup.get(k, "") for k in set(backup) | {"snap_home", "cloudcompare_path"}})
     group_library.set_team_library_dir(team_backup)
+    if make_room_backup is None:
+        QgsSettings().remove(MAKE_ROOM_KEY)
+    else:
+        QgsSettings().setValue(MAKE_ROOM_KEY, make_room_backup)
 assert tool_config() == backup and group_library.team_library_dir() == team_backup
+assert QgsSettings().value(MAKE_ROOM_KEY, None) == make_room_backup
 
 # --- Stop: quick, visible, results of finished nodes kept; Esc stops too ---
 from qnodes.core.registry import NodeType
@@ -698,7 +709,9 @@ before_pos = buf2.pos()
 drop_on_link(buf2, alt=True)
 assert buf2.pos() != before_pos, "the node was moved"
 assert s2.graph.links == [the_link], "Alt: move without inserting"
-buf2.setPos(QPointF(400, 400))
+# somewhere clear: the Number node slid out from under the Alt-dropped Buffer, maybe to (400, 400)
+buf2.setPos(QPointF(400, 900))
+view.frame()
 pump()
 s2.clearSelection()
 buf2.setSelected(True)
@@ -716,6 +729,59 @@ s2.undo_stack.redo()
 pump()
 assert len(s2.graph.links) == 2
 print("insert on link ok")
+
+# --- make room: nodes never end up on top of each other ---
+real_make_room = GraphScene.__dict__["make_room_enabled"]  # the staticmethod itself
+GraphScene.make_room_enabled = staticmethod(lambda: True)  # whatever the user's setting is
+
+
+def overlapping(scene_):
+    items = list(scene_.node_items.values())
+    return [
+        (a.node.id, b.node.id)
+        for i, a in enumerate(items)
+        for b in items[i + 1 :]
+        if a.sceneBoundingRect().intersects(b.sceneBoundingRect())
+    ]
+
+
+try:
+    s2.finish_animation()
+    assert not overlapping(s2), overlapping(s2)
+    src_r, buf_r, out_r = (s2.node_items[n].sceneBoundingRect() for n in (sid, bid, vid))
+    assert src_r.right() < buf_r.left() < buf_r.right() < out_r.left(), (src_r, buf_r, out_r)
+    # a new node right on top of another: the other slides away, the new one stays, one undo
+    s2.clearSelection()
+    target = s2.node_items[vid]
+    where = target.pos()
+    steps = s2.undo_stack.count()
+    new = s2.add_node("qnodes.number", where)
+    s2.finish_animation()
+    assert new.pos() == where and s2.node_items[vid].pos() != where, "the old node moved, not the new one"
+    s2.finish_animation()
+    assert not overlapping(s2), overlapping(s2)
+    assert tuple(s2.graph.nodes[vid].position) == (
+        round(s2.node_items[vid].pos().x(), 1),
+        round(s2.node_items[vid].pos().y(), 1),
+    ), "the model has the new place"
+    assert s2.undo_stack.count() == steps + 1
+    s2.undo_stack.undo()
+    pump()
+    assert s2.node_items[vid].pos() == where, "one undo puts it back"
+    # a duplicate goes below what it would cover
+    s2.clearSelection()
+    s2.node_items[bid].setSelected(True)
+    count = len(s2.node_items)
+    s2.duplicate_selected()
+    pump()
+    assert len(s2.node_items) == count + 1 and not overlapping(s2), overlapping(s2)
+    # switched off: nothing moves
+    GraphScene.make_room_enabled = staticmethod(lambda: False)
+    on_top = s2.add_node("qnodes.number", s2.node_items[sid].pos())
+    assert overlapping(s2), "with the setting off, nodes may cover each other"
+    print("make room ok")
+finally:
+    GraphScene.make_room_enabled = real_make_room
 
 # --- the add-node search: groups ---
 from qnodes.ui.search import NodeSearch  # noqa: E402

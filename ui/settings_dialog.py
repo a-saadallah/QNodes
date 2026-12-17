@@ -10,6 +10,7 @@ from qgis.gui import QgsFileWidget
 from qgis.PyQt.QtCore import Qt, QUrl
 from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFrame,
@@ -147,6 +148,22 @@ class SettingsDialog(QDialog):
         lib_grid.addWidget(self.team_library, 1, 1, 1, 2)
         layout.addLayout(lib_grid)
 
+        # ---- editor ----
+        from qgis.core import QgsSettings
+
+        from .scene import MAKE_ROOM_KEY, GraphScene
+
+        layout.addWidget(QLabel("<b style='font-size:13pt'>Editor</b>"))
+        self.make_room = QCheckBox("Make room for nodes: move other nodes out of the way")
+        self.make_room.setToolTip(
+            "When you drop, add or insert a node, nodes under it slide aside, and a node dropped "
+            "onto a link pushes the nodes after it to the right."
+        )
+        self.make_room.setChecked(GraphScene.make_room_enabled())
+        self._settings = QgsSettings
+        self._make_room_key = MAKE_ROOM_KEY
+        layout.addWidget(self.make_room)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
             | QDialogButtonBox.StandardButton.Cancel
@@ -240,4 +257,5 @@ class SettingsDialog(QDialog):
 
         save_tool_config(self.values())
         group_library.set_team_library_dir(self.team_library.filePath())
+        self._settings().setValue(self._make_room_key, self.make_room.isChecked())
         super().accept()

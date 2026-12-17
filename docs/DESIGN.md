@@ -177,6 +177,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Export: Format field and file types; QGIS's own *Save Vector/Raster Layer as…* dialogs
       stored in the node; safe staged writing
 - [x] Drop a node onto a link to insert it; add-node search grouped by topic
+- [x] Nodes make room (`core/layout.py`): an insert pushes the nodes after it right; nodes under
+      a dropped / added node slide away; pastes land in free space. One undo step, can be switched off
 - [x] QGIS 4.4 (Qt 6.11) on Windows: every QGIS test passes, and the desktop app loads the
       plugin, runs a graph and unloads it
 - [ ] Checked by hand on Linux and macOS (CI runs the tests on Linux with QGIS 3.28, 3.40 and

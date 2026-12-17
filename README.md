@@ -60,7 +60,8 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Add a node | **Shift+A**, **Tab**, double-click the canvas, or **Add node**: type to search or browse the groups (Vector, Raster, Style, …) |
 | Add a layer | Drag it from the QGIS *Layers* panel onto the canvas |
 | Connect | Drag from a socket to another socket. Drag out of a connected input to detach |
-| Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit. Or drag an unconnected node onto a link to insert it (Alt: just move) |
+| Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit. Or drag an unconnected node onto a link to insert it (Alt: just move); the nodes after it slide right to make room |
+| No overlapping nodes | Drop or add a node on top of others and they slide out of the way; pasted nodes land in free space (Settings › *Make room for nodes*) |
 | Cut links | **Ctrl + right-drag** across them |
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
 | See a result on the map | **Ctrl+Shift+click** a node (repeat to cycle its outputs) |
