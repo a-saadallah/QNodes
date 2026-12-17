@@ -1026,6 +1026,28 @@ finally:
         QgsSettings().setValue(dock_module.TRUST_KEY, saved_trust)
 print("trust ok")
 
+# --- the sample share box shows its number (Qt 6 squeezed it to 1 px with the dock's style) ---
+from qgis.PyQt.QtWidgets import QDoubleSpinBox, QToolBar, QWidget  # noqa: E402
+
+from qnodes.ui import theme  # noqa: E402
+
+host = QWidget()
+host.setStyleSheet(theme.DOCK_QSS)
+bar = QToolBar(host)
+bar.setObjectName("QNodesToolbar")
+share = QDoubleSpinBox()
+share.setSuffix(" %")
+share.setValue(10.0)
+share.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+share.setFixedWidth(72)
+bar.addWidget(share)
+host.show()
+for _ in range(5):
+    app.processEvents()
+assert share.lineEdit().width() > 40, share.lineEdit().width()
+host.deleteLater()
+print("sample box ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

@@ -169,6 +169,10 @@ DOCK_QSS = """
     color: #e0e0e0; background: #222222; border: 1px solid #2a2a2a;
     border-radius: 4px; padding: 2px 6px; min-height: 20px;
 }
+/* Qt 6 squeezes a styled spin box's text to 1 px when its arrows are hidden, unless they are sized */
+#QNodesToolbar QDoubleSpinBox::up-button, #QNodesToolbar QDoubleSpinBox::down-button {
+    subcontrol-origin: border; width: 0px; border: none;
+}
 #QNodesToolbar QComboBox:hover, #QNodesToolbar QDoubleSpinBox:hover { border-color: #555555; }
 #QNodesToolbar QComboBox:disabled, #QNodesToolbar QDoubleSpinBox:disabled { color: #6e6e6e; }
 #QNodesToolbar QComboBox QAbstractItemView {
