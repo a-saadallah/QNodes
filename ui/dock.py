@@ -208,13 +208,15 @@ class QNodesDock(QDockWidget):
         for mode, label in SAMPLING_LABELS:
             self.mode_combo.addItem(label, mode.value)
         self.fraction_spin = QDoubleSpinBox()
-        self.fraction_spin.setToolTip("Share of the data used for previews")
+        self.fraction_spin.setToolTip("Share of the features (rasters: of the area) used for previews")
+        self.fraction_spin.setProperty("counts", False)
+        self._share, self._first_n = 10.0, 1000  # remembered per meaning of the box
         self.fraction_spin.setRange(0.1, 100.0)
         self.fraction_spin.setValue(10.0)
         self.fraction_spin.setSuffix(" %")
         self.fraction_spin.setDecimals(1)
         self.fraction_spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
-        self.fraction_spin.setFixedWidth(64)
+        self.fraction_spin.setFixedWidth(72)
 
         self.settings_btn = self._tool_button(
             "", "mActionOptions.svg", "Settings: where external tools are installed"
@@ -572,13 +574,37 @@ class QNodesDock(QDockWidget):
         mode = SamplingMode(self.mode_combo.currentData())
         if mode == SamplingMode.NONE:
             return SamplingSettings.full()
+        if mode == SamplingMode.FIRST_N:
+            return SamplingSettings(mode=mode, first_n=self._first_n)
         # TODO(phase 1): "draw region" map tool sets region + region_crs.
-        return SamplingSettings(mode=mode, fraction=self.fraction_spin.value() / 100.0)
+        return SamplingSettings(mode=mode, fraction=self._share / 100.0)
 
     def _sampling_changed(self, *_):
-        self.fraction_spin.setEnabled(
-            SamplingMode(self.mode_combo.currentData()) not in (SamplingMode.NONE, SamplingMode.FIRST_N)
-        )
+        """The box next to the mode is a share (%) or, for "First N features", a count."""
+        mode = SamplingMode(self.mode_combo.currentData())
+        spin = self.fraction_spin
+        count = mode == SamplingMode.FIRST_N
+        if spin.property("counts") != count:  # switch what the box shows
+            spin.setProperty("counts", count)
+            spin.blockSignals(True)
+            if count:
+                spin.setDecimals(0)
+                spin.setRange(1, 10_000_000)
+                spin.setSuffix("")
+                spin.setValue(self._first_n)
+                spin.setToolTip("Number of features per input layer used for previews")
+            else:
+                spin.setDecimals(1)
+                spin.setRange(0.1, 100.0)
+                spin.setSuffix(" %")
+                spin.setValue(self._share)
+                spin.setToolTip("Share of the features (rasters: of the area) used for previews")
+            spin.blockSignals(False)
+        elif count:
+            self._first_n = int(spin.value())
+        else:
+            self._share = spin.value()
+        spin.setEnabled(mode != SamplingMode.NONE)
         self.graph_changed()
 
     def _live_toggled(self, on: bool) -> None:

@@ -469,9 +469,9 @@ only Export writes files, and only where you tell it to.</div>
 the graph (the layer input nodes), so every node downstream works on less data. Choose the mode and size in the toolbar.</p>
 <table>
   <tr><th style="width:150px">Mode</th><th>Vector</th><th>Raster</th><th>Point cloud</th></tr>
-  <tr><td><b>Preview region</b></td><td>Features inside a box around the centre of the data, covering the chosen share of the area.</td><td>Clipped to the same box.</td><td>Points inside the box.</td></tr>
+  <tr><td><b>Preview region</b></td><td>Features inside a box around the centre of the data, just big enough to hold the chosen share of the features.</td><td>Clipped to a box covering the chosen share of the area.</td><td>Points inside the box.</td></tr>
   <tr><td><b>Random %</b></td><td>A random share of the features (the same ones every time).</td><td>Uses the region.</td><td>Thinned to the share.</td></tr>
-  <tr><td><b>First N features</b></td><td>The first 1000 features.</td><td>Uses the region.</td><td>Uses the region.</td></tr>
+  <tr><td><b>First N features</b></td><td>The first N features of each input layer (type the number in the box; default 1000).</td><td>Uses the region.</td><td>Uses the region.</td></tr>
   <tr><td><b>Low resolution</b></td><td>Uses the region.</td><td>The whole raster at coarser pixels.</td><td>Thinned to the share.</td></tr>
   <tr><td><b>Full data</b></td><td colspan="3">No sampling: previews use all data.</td></tr>
 </table>

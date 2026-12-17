@@ -98,6 +98,33 @@ def centred_region(extent: Extent, fraction: float) -> Extent:
     return (cx - hw, cy - hh, cx + hw, cy + hh)
 
 
+def region_for_share(centres: list[tuple[float, float]], extent: Extent, fraction: float) -> Extent:
+    """Box centred in `extent` that holds about `fraction` of the features.
+
+    `centres` are the features' (bounding box) centres. A box covering `fraction`
+    of the area holds far more features when the data is dense in the middle
+    (a town in its district), so the box grows from the centre until it holds
+    the wanted share. Without features it falls back to the area share.
+    """
+    if not centres or fraction >= 1.0:
+        return centred_region(extent, fraction)
+    xmin, ymin, xmax, ymax = extent
+    cx, cy = (xmin + xmax) / 2, (ymin + ymax) / 2
+    hw, hh = (xmax - xmin) / 2, (ymax - ymin) / 2
+
+    def reach(x: float, y: float) -> float:  # 0 at the centre, 1 at the extent's edge
+        dx = abs(x - cx) / hw if hw > 0 else 0.0
+        dy = abs(y - cy) / hh if hh > 0 else 0.0
+        return max(dx, dy)
+
+    reaches = sorted(reach(x, y) for x, y in centres)
+    keep = max(1, math.ceil(fraction * len(reaches)))
+    r = reaches[keep - 1]
+    # A hair larger, so features right on the edge (and single points) are inside.
+    pad = 1e-9 * max(1.0, abs(cx), abs(cy), hw, hh)
+    return (cx - r * hw - pad, cy - r * hh - pad, cx + r * hw + pad, cy + r * hh + pad)
+
+
 def resolve_region(settings: SamplingSettings, data_extent: Extent) -> Extent:
     """Region to clip to: the explicit one, else a centred box."""
     if settings.region is not None:

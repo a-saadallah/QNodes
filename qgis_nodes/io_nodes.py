@@ -22,7 +22,7 @@ from qgis.core import (
 
 from .. import compat
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
-from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, resolve_region
+from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, region_for_share, resolve_region
 from ..core.sockets import SocketDef, SocketType
 from . import runtime, styling
 
@@ -68,6 +68,27 @@ def _region_in_layer_crs(settings: SamplingSettings, layer, ctx: NodeContext) ->
     return rect
 
 
+def _vector_region(layer: QgsVectorLayer, settings: SamplingSettings, ctx: NodeContext) -> QgsRectangle:
+    """The preview region of a vector layer: the drawn region, else a box around the
+    middle that holds the chosen share of the features (not of the area)."""
+    if settings.region is not None:
+        return _region_in_layer_crs(settings, layer, ctx)
+    req = QgsFeatureRequest().setNoAttributes()
+    centres = []
+    for f in layer.getFeatures(req):
+        if ctx.is_canceled():
+            break
+        g = f.geometry()
+        if g is not None and not g.isEmpty():
+            c = g.boundingBox().center()
+            centres.append((c.x(), c.y()))
+    e = layer.extent()
+    box = region_for_share(
+        centres, (e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()), settings.fraction
+    )
+    return QgsRectangle(*box)
+
+
 def _run(alg_id: str, params: dict, ctx: NodeContext) -> dict:
     import processing
     from qgis.core import QgsProcessingFeedback
@@ -94,7 +115,7 @@ def sample_vector(layer: QgsVectorLayer, s: SamplingSettings, ctx: NodeContext) 
         return layer  # never modified: every downstream node writes new layers
     req = QgsFeatureRequest()
     if s.mode in (SamplingMode.REGION, SamplingMode.LOW_RES):
-        req.setFilterRect(_region_in_layer_crs(s, layer, ctx))
+        req.setFilterRect(_vector_region(layer, s, ctx))
     elif s.mode == SamplingMode.RANDOM:
         ids_req = QgsFeatureRequest().setNoAttributes()
         ids_req.setFlags(compat.NO_GEOMETRY)
