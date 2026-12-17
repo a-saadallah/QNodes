@@ -289,10 +289,12 @@ print("help ok")
 # --- settings dialog: external tool paths (the user's real settings are restored afterwards) ---
 import tempfile
 
+from qnodes.qgis_nodes import group_library  # noqa: E402
 from qnodes.qgis_nodes.tool_settings import save_tool_config, tool_config
 from qnodes.ui.settings_dialog import SettingsDialog
 
 backup = tool_config()
+team_backup = group_library.team_library_dir()  # the user's own setting, put back below
 try:
     save_tool_config({"snap_home": "", "cloudcompare_path": ""})
     home = tempfile.mkdtemp(prefix="qnodes_snap_")
@@ -313,15 +315,22 @@ try:
         dlg.show()
         pump()
         dlg.grab().save(os.environ["QNODES_SCREENSHOT"].replace(".png", "_settings.png"))
+    team = tempfile.mkdtemp(prefix="qnodes_team_")
+    dlg.team_library.setFilePath(team)
     dlg.accept()
     assert tool_config().get("snap_home") == home
+    assert group_library.team_library_dir() == team and [f[0] for f in group_library.folders()] == [
+        group_library.MINE,
+        group_library.TEAM,
+    ]
     dlg.deleteLater()
     save_tool_config({"snap_home": ""})
     assert "snap_home" not in tool_config()
     print("settings dialog ok")
 finally:
     save_tool_config({k: backup.get(k, "") for k in set(backup) | {"snap_home", "cloudcompare_path"}})
-assert tool_config() == backup
+    group_library.set_team_library_dir(team_backup)
+assert tool_config() == backup and group_library.team_library_dir() == team_backup
 
 # --- Stop: quick, visible, results of finished nodes kept; Esc stops too ---
 from qnodes.core.registry import NodeType
@@ -894,6 +903,70 @@ pump()
 assert gs.path == [loose.node.id], gs.path
 gs.exit_group()
 print("node groups ok")
+
+# --- group polish and library: socket names, save to library, add from the search, clean up ---
+from qnodes.core import grouplib  # noqa: E402
+
+lib_root = tempfile.mkdtemp(prefix="qnodes_lib_")
+lib_folders = [
+    (group_library.MINE, os.path.join(lib_root, "mine")),
+    (group_library.TEAM, os.path.join(lib_root, "team")),
+]
+real_folders, real_library = group_library.folders, grouplib.current()
+group_library.folders = lambda: lib_folders  # never the user's real library
+grouplib.set_library(grouplib.Library(lib_folders))
+try:
+    dock.activate(dock.tabs.index(grp_tab))
+    gs.clearSelection()
+    gitem = gs.node_items[gnode.id]
+    gs.enter_group(gitem)
+    gin = next(i for i in gs.node_items.values() if i.node.type_id == nodegroups.GROUP_INPUT)
+    first = gin.node_type.outputs[0]
+    gs.rename_group_socket(gin, first, "Trees in")
+    assert gs.undo_stack.undoText() == "Rename group socket"
+    group = gs.root.groups[nodegroups.group_id_of(gnode.type_id)]
+    assert group.inputs[0].label == "Trees in" and group.inputs[0].name == first.name
+    gs.exit_group()
+    gitem = gs.node_items[gnode.id]
+    assert gitem.node_type.inputs[0].display_name == "Trees in" and gs.graph.links_into(gnode.id, first.name)
+
+    # save to the team library (asked which library), then use it in another graph
+    path = view.save_to_library(gitem, choose=lambda names: group_library.TEAM)
+    assert path and path.startswith(lib_folders[1][1]) and os.path.exists(path), path
+    fresh = dock._add_tab("Fresh", Graph(reg))
+    offered = {t.id: t for t in fresh.scene.registry}
+    lib_type = "grouplib:" + group.id
+    assert lib_type in offered and offered[lib_type].label == group.name, sorted(offered)[:5]
+    from qnodes.core.groups import group_of  # noqa: E402
+
+    assert group_of(offered[lib_type].category) == ("Node groups", "Library")
+    added = fresh.scene.add_node(lib_type, QPointF(0, 0))
+    assert added.node.type_id == gnode.type_id and group.id in fresh.scene.root.groups
+    assert fresh.scene.undo_stack.undoText().startswith("Add")
+    fresh.scene.undo_stack.undo()  # the group goes again with the node
+    assert group.id not in fresh.scene.root.groups
+    # a second save asks before replacing another group's file of the same name
+    other_group = fresh.scene.add_node(lib_type, QPointF(0, 0))
+    og = fresh.scene.root.groups[group.id]
+    assert (
+        view.save_to_library(other_group, choose=lambda n: group_library.TEAM) == path
+    )  # same group: replaced
+
+    # unused groups: offered for removal, then gone
+    dock.activate(dock.tabs.index(fresh))
+    fresh.scene.clearSelection()
+    fresh.scene.node_items[other_group.node.id].setSelected(True)
+    fresh.scene.delete_selected()
+    assert fresh.scene.unused_groups() == [og.id]
+    fresh.scene.remove_unused_groups()
+    assert not fresh.scene.root.groups and lib_type in {t.id for t in fresh.scene.registry}
+    fresh.scene.undo_stack.undo()
+    assert og.id in fresh.scene.root.groups
+finally:
+    group_library.folders = real_folders
+    grouplib.set_library(real_library)
+dock.activate(dock.tabs.index(grp_tab))
+print("group library ok")
 
 # --- trust: graphs from a project or file ask once before writing files, running tools, ... ---
 from qgis.core import QgsSettings  # noqa: E402

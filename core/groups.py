@@ -64,6 +64,8 @@ def group_of(category: str) -> tuple[str, str]:
         return _PROCESSING_TOP.get(low, OTHER), group
     if category == "Group":  # the node groups of this graph file
         return NODE_GROUPS, ""
+    if category == "Group / Library":  # saved groups, offered in every graph
+        return NODE_GROUPS, "Library"
     if category.startswith("Input / "):
         return INPUT_OUTPUT, category.removeprefix("Input / ").replace("Value", "Values")
     if category == "Output":

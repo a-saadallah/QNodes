@@ -104,6 +104,14 @@ class Graph:
     # ---- editing -----------------------------------------------------------
 
     def add_node(self, type_id: str, **kwargs: Any) -> Node:
+        from . import grouplib
+
+        lib_id = grouplib.library_id(type_id)
+        if lib_id is not None:  # from the group library: copy the group into this file first
+            entry = grouplib.current().get(lib_id)
+            if entry is None:
+                raise GraphError(f"'{type_id}' is no longer in the group library")
+            type_id = "group:" + grouplib.add_to_graph(self.root, entry)
         node_type = self.registry.get(type_id)
         node = Node(type_id=type_id, **kwargs)
         if node.id in self.nodes:

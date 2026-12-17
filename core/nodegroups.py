@@ -14,6 +14,7 @@ any other node.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import re
 import uuid
@@ -28,6 +29,7 @@ GROUP_INPUT = "qnodes.group_input"
 GROUP_OUTPUT = "qnodes.group_output"
 NEW_SOCKET = "__new__"  # the empty "+" socket of Group Input / Group Output
 CATEGORY = "Group"
+LIBRARY_CATEGORY = "Group / Library"
 IO_TYPES = (GROUP_INPUT, GROUP_OUTPUT)
 
 # Socket hints that still make sense on a group node (others refer to sibling sockets).
@@ -178,7 +180,40 @@ class GroupRegistry:
         inputs = [*(owner.outputs if owner else []), new]
         return NodeType(GROUP_OUTPUT, "Group Output", CATEGORY, inputs, [], _no_compute, is_output=False)
 
+    def library_type(self, entry) -> NodeType:
+        return NodeType(
+            id=entry.type_id,
+            label=entry.name,
+            category=LIBRARY_CATEGORY,
+            inputs=list(entry.inputs),
+            outputs=list(entry.outputs),
+            compute=_no_compute,
+            description=f"From {entry.source or 'the library'}: {entry.node_count} nodes ({entry.path}).",
+        )
+
+    def _library_entries(self) -> list:
+        """Library groups that can be added here: not already in the graph file, and not
+        holding the group being edited (it would contain itself)."""
+        from . import grouplib
+
+        out = []
+        for entry in grouplib.current().entries():
+            if entry.id in self.groups:
+                continue  # listed as a group of this graph
+            if self.owner is not None and (entry.id == self.owner.id or self.owner.id in entry.uses()):
+                continue
+            out.append(entry)
+        return out
+
     def get(self, type_id: str) -> NodeType:
+        from . import grouplib
+
+        lib_id = grouplib.library_id(type_id)
+        if lib_id is not None:
+            entry = grouplib.current().get(lib_id)
+            if entry is None:
+                raise KeyError(f"unknown node type '{type_id}'")
+            return self.library_type(entry)
         gid = group_id_of(type_id)
         if gid is not None:
             group = self.groups.get(gid)
@@ -190,6 +225,11 @@ class GroupRegistry:
         return self.base.get(type_id)
 
     def __contains__(self, type_id: str) -> bool:
+        from . import grouplib
+
+        lib_id = grouplib.library_id(type_id)
+        if lib_id is not None:
+            return grouplib.current().get(lib_id) is not None
         gid = group_id_of(type_id)
         if gid is not None:
             return gid in self.groups
@@ -203,6 +243,8 @@ class GroupRegistry:
         for group in self.groups.values():
             if group is not self.owner and not contains_group(self.groups, group.id, self.owner):
                 yield self.group_type(group)
+        for entry in self._library_entries():
+            yield self.library_type(entry)
 
     def __len__(self) -> int:
         return len(self.base) + len(self.groups)
@@ -445,6 +487,32 @@ def remove_unused_sockets(graph) -> list[str]:
             if not (l.to_node in users and l.to_socket not in keep_in)
             and not (l.from_node in users and l.from_socket not in keep_out)
         ]
+    return gone
+
+
+def rename_socket(group: Group, kind: str, name: str, label: str) -> bool:
+    """Show a group socket under another name (its id stays, so links are kept)."""
+    sockets = group.sockets(kind)
+    for i, s in enumerate(sockets):
+        if s.name == name:
+            label = label.strip()
+            if not label or label == s.display_name:
+                return False
+            sockets[i] = dataclasses.replace(s, label=label)
+            return True
+    return False
+
+
+def unused_groups(root) -> list[str]:
+    """Groups no node of the graph file uses (directly or through other groups)."""
+    used = set(groups_used(root.groups, [n.type_id for n in root.nodes.values()]))
+    return [gid for gid in root.groups if gid not in used]
+
+
+def remove_unused_groups(root) -> list[str]:
+    gone = unused_groups(root)
+    for gid in gone:
+        del root.groups[gid]
     return gone
 
 

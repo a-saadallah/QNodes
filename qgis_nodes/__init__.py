@@ -9,7 +9,7 @@ from qgis.core import QgsApplication, QgsMessageLog
 from ..core import builtin_nodes
 from ..core.manifest import discover_manifests, make_node_type
 from ..core.registry import NodeRegistry
-from . import io_nodes, processing_nodes, quick_styles, style_nodes
+from . import group_library, io_nodes, processing_nodes, quick_styles, style_nodes
 from .io_adapter import QgisIOAdapter
 
 LOG_TAG = "QNodes"
@@ -41,4 +41,5 @@ def build_registry() -> NodeRegistry:
             registry.manifests[m.id] = m
         for e in errors:
             QgsMessageLog.logMessage(e, LOG_TAG)
+    group_library.configure()  # saved node groups, offered in the add-node search
     return registry

@@ -179,7 +179,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)
 - [x] Node groups: collapse a subgraph, exposed inputs/outputs, nesting, shared by copies;
       runs flatten them (`core/nodegroups.py`), so caching and sampling are unchanged
-- [ ] Reusable group library (save a group, use it in other projects)
+- [x] Group library: save a group (`.qngroup`), offered in every project; own and team folder
+      (`core/grouplib.py`); renaming group sockets; removing unused groups
 - [ ] Export a graph as a Processing algorithm (usable in batch mode, Model Builder, Python)
 - [ ] Python node SDK
 

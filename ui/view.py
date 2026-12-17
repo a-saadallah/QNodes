@@ -7,7 +7,7 @@ import math
 
 from qgis.PyQt.QtCore import QPoint, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, QLabel, QMenu
+from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, QLabel, QMenu, QMessageBox
 
 from . import theme
 from .help import open_help
@@ -285,8 +285,10 @@ class GraphView(QGraphicsView):
             if isinstance(item, NodeItem) and self.gscene.is_group_node(item.node.id):
                 menu.addAction("Edit group\tTab", lambda: self.gscene.enter_group(item))
                 menu.addAction("Rename group…", lambda: self._rename_group(item))
+                menu.addAction("Save to library…", lambda: self.save_to_library(item))
                 menu.addAction("Ungroup\tCtrl+Alt+G", self.gscene.ungroup_selected)
             elif isinstance(item, NodeItem) and item.node.type_id in GROUP_IO:
+                menu.addAction("Rename group sockets: double-click a name").setEnabled(False)
                 menu.addAction("Remove unused group sockets", self.gscene.remove_unused_group_sockets)
             if isinstance(item, NodeItem):
                 menu.addAction("Parameters…\tDouble-click", lambda: self.gscene.open_parameters(item))
@@ -304,6 +306,9 @@ class GraphView(QGraphicsView):
         menu.addAction("Paste\tCtrl+V", lambda: self.gscene.paste(scene_pos))
         if self.gscene.path:
             menu.addAction("Back out of group\tU", self.gscene.exit_group)
+        unused = self.gscene.unused_groups()
+        if unused:
+            menu.addAction(f"Remove unused groups ({len(unused)})", self.gscene.remove_unused_groups)
         menu.addSeparator()
         menu.addAction("Frame all\tHome", self.frame)
         menu.addAction("Help\tF1", open_help)
@@ -365,6 +370,44 @@ class GraphView(QGraphicsView):
             super().keyPressEvent(event)
             return
         event.accept()
+
+    def save_to_library(self, item: NodeItem, choose=None, confirm=None) -> str | None:
+        """Right-click › Save to library…: your library, or the team library when one is set.
+        `choose(names)` / `confirm(path)` replace the questions in tests."""
+        from ..qgis_nodes import group_library
+
+        folders = group_library.folders()
+        if len(folders) > 1:
+            names = [label for label, _ in folders]
+            if choose is None:
+                picked, ok = QInputDialog.getItem(
+                    self, "Save to library", "Save the group to:", names, 0, False
+                )
+                picked = picked if ok else None
+            else:
+                picked = choose(names)
+            if not picked:
+                return None
+            folder = dict(folders)[picked]
+        else:
+            folder = folders[0][1]
+        try:
+            return self.gscene.save_group_to_library(item, folder)
+        except FileExistsError as exc:
+            path = str(exc)
+            if confirm is not None:
+                ok = confirm(path)
+            else:
+                ok = (
+                    QMessageBox.question(
+                        self, "Save to library", f"{path}\nholds another group of this name. Replace it?"
+                    )
+                    == QMessageBox.StandardButton.Yes
+                )
+            return self.gscene.save_group_to_library(item, folder, overwrite=True) if ok else None
+        except OSError as exc:
+            QMessageBox.warning(self, "Save to library", f"Could not save the group:\n{exc}")
+            return None
 
     def _rename_group(self, item: NodeItem) -> None:
         name, ok = QInputDialog.getText(self, "Rename group", "Group name:", text=item.node_type.label)

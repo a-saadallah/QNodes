@@ -611,9 +611,17 @@ Inside a group nothing changes: it runs, previews, caches and stops like the sam
   <tr><td>Add an input or output</td><td>Inside, <b>Group Input</b> hands the group node's inputs to the nodes, <b>Group Output</b> collects what
     the group gives back. Each has an empty, dashed socket: link a node to it to add a socket to the group. A new input takes the type,
     name and current value of the input you linked it to, and shows up as a field on the group node.</td></tr>
+  <tr><td>Rename an input or output</td><td>Inside, double-click its name on Group Input or Group Output. The group node shows the new
+    name; links stay.</td></tr>
   <tr><td>Remove unused sockets</td><td>Inside, right-click Group Input or Group Output › <i>Remove unused group sockets</i>.</td></tr>
   <tr><td>Use it again</td><td>Duplicate or copy the group node, or add it from the search (<i>Node groups</i>). All copies share one
     group: editing the inside changes every copy. Copying to another graph takes the group along.</td></tr>
+  <tr><td>Save to the library</td><td>Right-click the group node › <i>Save to library…</i>. It is then offered in the search
+    (<i>Node groups › Library</i>) in every project. With a <b>team library</b> folder set in the settings (e.g. on a shared drive),
+    you choose <i>My library</i> or <i>Team library</i>, and your colleagues' groups show up too. Adding a library group copies it into the
+    graph: the graph keeps working without the library, and your changes never alter the file. Save again to replace the file.</td></tr>
+  <tr><td>Clean up</td><td>A group whose nodes you deleted is still offered in the search. Right-click empty canvas ›
+    <i>Remove unused groups</i> forgets them.</td></tr>
   <tr><td>Rename</td><td>Right-click › <i>Rename group…</i> (every copy shows the new name), or <i>Rename…</i> for this node only.</td></tr>
   <tr><td>Take apart</td><td>Select the group node and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> (or right-click › <i>Ungroup</i>).
     The nodes come back linked as before, with the group node's values.</td></tr>

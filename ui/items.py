@@ -870,6 +870,12 @@ class NodeItem(QGraphicsItem):
                 scene.enter_group(self)  # anywhere but a value field, header included
                 event.accept()
                 return
+        if scene is not None and self.node.type_id in ("qnodes.group_input", "qnodes.group_output"):
+            row = self.row_at(event.pos())
+            if row is not None and row.sdef is not None and not row.sdef.meta.get("new_socket"):
+                self.rename_group_socket(row.sdef)  # the group's input / output names
+                event.accept()
+                return
         if event.pos().y() < theme.HEADER_HEIGHT and not self.chevron_rect().contains(event.pos()):
             self.open_title_editor()
             event.accept()
@@ -880,6 +886,15 @@ class NodeItem(QGraphicsItem):
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
+
+    def rename_group_socket(self, sdef) -> None:
+        from qgis.PyQt.QtWidgets import QInputDialog
+
+        scene = self.gscene()
+        parent = scene.views()[0] if scene.views() else None
+        label, ok = QInputDialog.getText(parent, "Rename group socket", "Name:", text=sdef.display_name)
+        if ok:
+            scene.rename_group_socket(self, sdef, label)
 
     # ---- inline editing ------------------------------------------------------------
 

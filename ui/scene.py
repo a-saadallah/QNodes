@@ -1043,6 +1043,46 @@ class GraphScene(QGraphicsScene):
 
         self._edit("Rename group", do, affects=False)
 
+    def rename_group_socket(self, item: NodeItem, sdef: SocketDef, label: str) -> None:
+        """Inside a group: the name a group input/output shows (on Group Input / Output and
+        on every group node of this group)."""
+        group = self.graph.owner
+        if group is None or item.node.type_id not in nodegroups.IO_TYPES:
+            return
+        kind = "inputs" if item.node.type_id == nodegroups.GROUP_INPUT else "outputs"
+        if not any(s.name == sdef.name for s in group.sockets(kind)):
+            return
+
+        def do():
+            if nodegroups.rename_socket(group, kind, sdef.name, label):
+                self._rebuild()
+
+        self._edit("Rename group socket", do, affects=False)
+
+    def unused_groups(self) -> list[str]:
+        return nodegroups.unused_groups(self.root)
+
+    def remove_unused_groups(self) -> None:
+        """Forget groups no node uses any more (they are offered in the search until then)."""
+
+        def do():
+            return nodegroups.remove_unused_groups(self.root)
+
+        gone = self._edit("Remove unused groups", do, affects=False) or []
+        self.show_message(f"Removed {len(gone)} unused group(s)." if gone else "No unused groups.")
+
+    def save_group_to_library(self, item: NodeItem, folder: str, overwrite: bool = False) -> str:
+        """Write a group node's group to a library folder; returns the file.
+        Raises FileExistsError when another group's file has that name."""
+        from ..core import grouplib
+
+        gid = nodegroups.group_id_of(item.node.type_id)
+        if gid is None or gid not in self.graph.groups:
+            raise ValueError("not a group node")
+        path = grouplib.current().save(self.root, gid, folder, overwrite)
+        self.show_message(f"Saved “{self.graph.groups[gid].name}” to {path}")
+        return path
+
     def remove_unused_group_sockets(self) -> None:
         """Inside a group: drop the group's sockets that nothing inside is linked to."""
         if self.graph.owner is None:

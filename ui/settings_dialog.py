@@ -1,4 +1,5 @@
-"""QNodes settings: where the external tools used by node packs are installed."""
+"""QNodes settings: where the external tools used by node packs are installed, and the
+node group library folders."""
 
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ class SettingsDialog(QDialog):
         from .graphbar import plugin_icon
 
         self.setWindowIcon(plugin_icon())
-        self.resize(780, 460)
+        self.resize(780, 560)
         self.manifests = list(getattr(registry, "manifests", {}).values())
         self.user_packs_dir = user_packs_dir
         self.rows: dict[str, _Row] = {}
@@ -115,6 +116,36 @@ class SettingsDialog(QDialog):
         tools.addWidget(folder)
         tools.addStretch(1)
         layout.addLayout(tools)
+
+        # ---- node group library ----
+        from ..qgis_nodes import group_library
+
+        lib_title = QLabel("<b style='font-size:13pt'>Node group library</b>")
+        lib_intro = QLabel(
+            "Groups you save with right-click › <i>Save to library…</i> are offered in the add-node search "
+            "(<i>Node groups › Library</i>) in every project. A team folder, e.g. on a shared drive, "
+            "makes your colleagues' groups available too."
+        )
+        lib_intro.setWordWrap(True)
+        layout.addWidget(lib_title)
+        layout.addWidget(lib_intro)
+        lib_grid = QGridLayout()
+        lib_grid.setColumnStretch(1, 1)
+        self.my_library = str(group_library.user_library_dir())
+        mine = QLabel(self.my_library)
+        mine.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        open_mine = QPushButton("Open folder")
+        open_mine.clicked.connect(lambda: self._open_folder(self.my_library))
+        lib_grid.addWidget(QLabel("<b>My library</b>"), 0, 0)
+        lib_grid.addWidget(mine, 0, 1)
+        lib_grid.addWidget(open_mine, 0, 2)
+        self.team_library = QgsFileWidget()
+        self.team_library.setStorageMode(_mode("GetDirectory"))
+        self.team_library.setDialogTitle("Team library folder")
+        self.team_library.setFilePath(group_library.team_library_dir())
+        lib_grid.addWidget(QLabel("<b>Team library</b>"), 1, 0)
+        lib_grid.addWidget(self.team_library, 1, 1, 1, 2)
+        layout.addLayout(lib_grid)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -197,9 +228,16 @@ class SettingsDialog(QDialog):
         self.empty.hide()
 
     def _open_packs_folder(self) -> None:
-        os.makedirs(self.user_packs_dir, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(self.user_packs_dir))
+        self._open_folder(self.user_packs_dir)
+
+    @staticmethod
+    def _open_folder(folder: str) -> None:
+        os.makedirs(folder, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def accept(self) -> None:
+        from ..qgis_nodes import group_library
+
         save_tool_config(self.values())
+        group_library.set_team_library_dir(self.team_library.filePath())
         super().accept()
