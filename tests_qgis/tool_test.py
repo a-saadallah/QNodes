@@ -202,6 +202,80 @@ except QgsProcessingException:
     assert any("nopack:missing_tool" in e for e in errors.errors), errors.errors
 assert not os.path.exists(os.path.join(out_dir, "never.gpkg"))
 
+# --- a whole graph: the dock's "Export as Processing tool" ---
+from qnodes.qgis_nodes import group_library  # noqa: E402
+from qnodes.ui.dock import QNodesDock  # noqa: E402
+
+real_folders = group_library.folders
+group_library.folders = lambda: [("My library", lib_dir)]  # never the user's own library
+try:
+    dock = QNodesDock(None, reg)
+    whole = Graph(reg)
+    whole.add_node("qnodes.vector_input", id="src", values={"layer": pts.id()})
+    whole.add_node("native:buffer", id="buf", values={"DISTANCE": 5.0, "SEGMENTS": 8})
+    whole.add_node("native:centroids", id="cen")
+    whole.add_node("qnodes.viewer", id="v1", label="Buffers")
+    whole.add_node("qnodes.viewer", id="v2", label="Centres")
+    whole.connect("src", "layer", "buf", "INPUT")
+    whole.connect("buf", "OUTPUT", "v1", "layer")
+    whole.connect("buf", "OUTPUT", "cen", "INPUT")
+    whole.connect("cen", "OUTPUT", "v2", "layer")
+    dock.load_graph(whole.to_dict())
+    before = dock.scene.root.to_dict()
+    seen = {}
+
+    def ask(dialog):
+        seen["names"] = [it.text(2) for it in dialog.layer_items + dialog.result_items]
+        dialog.name_edit.setText("Buffer and centres")
+        dialog.check("buf", "DISTANCE", "Distance")
+        return True
+
+    tool_id = dock.export_tool(dock.graph_bar.current(), ask=ask)
+    assert seen["names"] == ["pts", "Buffers", "Centres"], seen
+    assert tool_id == f"{PROVIDER_ID}:buffer_and_centres", tool_id
+    assert dock.scene.root.meta["tool"]["params"] == [["buf", "DISTANCE", "Distance"]]
+    before["meta"] = dock.scene.root.to_dict()["meta"]
+    assert dock.scene.root.to_dict() == before  # only the export settings were remembered
+    tool = QgsApplication.processingRegistry().algorithmById(tool_id)
+    assert [p.name() for p in tool.parameterDefinitions()] == ["pts", "distance", "buffers", "centres"], [
+        p.name() for p in tool.parameterDefinitions()
+    ]
+    res = processing.run(
+        tool_id, {"pts": pts, "distance": 25.0, "buffers": "TEMPORARY_OUTPUT", "centres": "TEMPORARY_OUTPUT"}
+    )
+    buffers = QgsVectorLayer(res["buffers"], "b", "ogr")
+    centres = QgsVectorLayer(res["centres"], "c", "ogr")
+    assert buffers.featureCount() == 5 and 1900 < next(buffers.getFeatures()).geometry().area() < 2000
+    assert centres.featureCount() == 5 and centres.geometryType() == 0  # points
+    # again: the dialog remembers the choices; the file of the same name is replaced after asking
+    asked = []
+    again = dock.export_tool(
+        dock.graph_bar.current(),
+        ask=lambda d: (seen.update(again=d.values()), True)[1],
+        confirm=lambda text: asked.append(text) or True,
+    )
+    assert (
+        seen["again"]["params"] == [["buf", "DISTANCE", "Distance"]]
+        and seen["again"]["name"] == "Buffer and centres"
+    )
+    assert asked and again == tool_id, (asked, again)
+    assert len([e for e in grouplib.current().entries() if e.name == "Buffer and centres"]) == 1
+    # no result: nothing exported
+    from qgis.PyQt.QtWidgets import QMessageBox  # noqa: E402
+
+    infos = []
+    real_info = QMessageBox.information
+    QMessageBox.information = lambda *a, **k: infos.append(a[2])
+    try:
+        dock.load_graph(Graph(reg).to_dict())
+        assert dock.export_tool(dock.graph_bar.current(), ask=lambda d: True) is None and infos
+    finally:
+        QMessageBox.information = real_info
+    dock.shutdown()
+finally:
+    group_library.folders = real_folders
+print("export graph as tool ok")
+
 grouplib.remove_listener(provider.refreshAlgorithms)
 QgsApplication.processingRegistry().removeProvider(provider)
 

@@ -131,6 +131,7 @@ class QNodesDock(QDockWidget):
         self.graph_bar.deleteRequested.connect(self.delete_graph)
         self.graph_bar.importRequested.connect(self.import_graphs)
         self.graph_bar.exportRequested.connect(self.export_graph)
+        self.graph_bar.toolRequested.connect(self.export_tool)
         layout.addWidget(self.graph_bar)
         layout.addWidget(self._build_toolbar())
 
@@ -229,6 +230,14 @@ class QNodesDock(QDockWidget):
             "", "mActionOptions.svg", "Settings: where external tools are installed"
         )
         self.frame_btn = self._tool_button("", "mActionZoomFullExtent.svg", "Frame all nodes (Home)")
+        self.tool_btn = self._tool_button(
+            "",
+            None,
+            "Export this graph as a Processing tool (Processing Toolbox › QNodes)",
+            "QNodesToolExport",
+        )
+        self.tool_btn.setIcon(plugin_icon())
+        self.tool_btn.clicked.connect(lambda: self.export_tool(self.graph_bar.current()))
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
         )
@@ -249,6 +258,7 @@ class QNodesDock(QDockWidget):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         spacer.setStyleSheet("background: transparent;")
         bar.addWidget(spacer)
+        bar.addWidget(self.tool_btn)
         bar.addWidget(self.frame_btn)
         bar.addWidget(self.settings_btn)
         bar.addWidget(self.help_btn)
@@ -558,6 +568,75 @@ class QNodesDock(QDockWidget):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
         self._message(f"Exported “{tab.name}” to {path}")
+
+    def export_tool(self, index: int, ask=None, confirm=None) -> str | None:
+        """Save the graph as a library group, which is a Processing tool; returns the tool id.
+        `ask(dialog)` / `confirm(text)` replace the dialogs (tests)."""
+        if not 0 <= index < len(self.tabs):
+            return None
+        from ..core import grouplib
+        from ..core.graphtool import GraphToolError, graph_to_group, plan
+        from ..qgis_nodes import group_library
+        from .tool_export import ExportToolDialog
+
+        tab = self.tabs[index]
+        root = tab.scene.root
+        p = plan(root)
+        if not p.results:
+            QMessageBox.information(
+                self,
+                "Export as Processing tool",
+                "Add a viewer or an export first: they say what the tool gives back.",
+            )
+            return None
+        saved = root.meta.get("tool") if isinstance(root.meta.get("tool"), dict) else {}
+        dialog = ExportToolDialog(root, p, tab.name, group_library.folders(), saved, self)
+        if not (ask(dialog) if ask else dialog.exec()):
+            return None
+        v = dialog.values()
+        try:
+            copy, gid = graph_to_group(
+                root, v["name"] or tab.name, [tuple(x) for x in v["params"]], v["names"]
+            )
+        except GraphToolError as exc:
+            QMessageBox.warning(self, "Export as Processing tool", str(exc))
+            return None
+        library = grouplib.current()
+        try:
+            path = library.save(copy, gid, v["folder"])
+        except FileExistsError as exc:
+            text = f"{exc} already holds a group or tool of this name. Replace it?"
+            if not (confirm(text) if confirm else self._ask_replace(text)):
+                return None
+            path = library.save(copy, gid, v["folder"], overwrite=True)
+        root.meta["tool"] = {k: v[k] for k in ("name", "library", "names", "params")}
+        self._project_dirty()
+        tool_id = self._tool_id(gid)
+        self._message(
+            f"“{copy.groups[gid].name}” is a Processing tool now: "
+            f"Processing Toolbox › QNodes › {v['library']}"
+            + (f" ({tool_id})" if tool_id else "")
+            + f". Saved to {path}"
+        )
+        return tool_id
+
+    def _ask_replace(self, text: str) -> bool:
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        return (
+            QMessageBox.question(self, "Export as Processing tool", text, buttons)
+            == QMessageBox.StandardButton.Yes
+        )
+
+    @staticmethod
+    def _tool_id(gid: str) -> str:
+        from qgis.core import QgsApplication
+
+        provider = QgsApplication.processingRegistry().providerById("qnodes")
+        if provider is None:
+            return ""
+        return next(
+            (a.id() for a in provider.algorithms() if getattr(a, "entry", None) and a.entry.id == gid), ""
+        )
 
     def _load(self, data: dict) -> Graph:
         graph = Graph.from_dict(data, self.registry)

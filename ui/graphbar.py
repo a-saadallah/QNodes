@@ -31,6 +31,7 @@ class GraphBar(QWidget):
     deleteRequested = pyqtSignal(int)  # noqa: N815
     importRequested = pyqtSignal()  # noqa: N815
     exportRequested = pyqtSignal(int)  # noqa: N815
+    toolRequested = pyqtSignal(int)  # noqa: N815
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -111,11 +112,14 @@ class GraphBar(QWidget):
         export = menu.addAction(
             icon("mActionFileSaveAs.svg"), "Export graph…", lambda: self.exportRequested.emit(which())
         )
+        tool = menu.addAction(
+            plugin_icon(), "Export as Processing tool…", lambda: self.toolRequested.emit(which())
+        )
         menu.addSeparator()
         delete = menu.addAction(
             icon("mActionDeleteSelected.svg"), "Delete", lambda: self.deleteRequested.emit(which())
         )
-        return menu, [rename, dup, export, delete]
+        return menu, [rename, dup, export, tool, delete]
 
     def _refresh_main_menu(self) -> None:
         has = self.count() > 0

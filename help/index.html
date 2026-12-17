@@ -623,9 +623,12 @@ Inside a group nothing changes: it runs, previews, caches and stops like the sam
   <tr><td>Use it as a Processing tool</td><td>Every group in the library is also a tool in the <b>Processing Toolbox › QNodes</b>
     (under <i>My library</i> or <i>Team library</i>). Its inputs are the tool's parameters, its outputs the tool's outputs (a file you
     choose, or a temporary layer). So it works in batch mode, in Model Builder and from Python:
-    <code>processing.run("qnodes:buffer_points", {...})</code>. It runs on all data, never a preview. To make a whole graph a tool,
-    select all, press <kbd>Ctrl</kbd>+<kbd>G</kbd>, link the values you want to set to the dashed socket of Group Input, then
-    <i>Save to library…</i>. After a change, save it to the library again: the toolbox updates.</td></tr>
+    <code>processing.run("qnodes:buffer_points", {...})</code>. It runs on all data, never a preview. After a change, save it to the library again:
+    the toolbox updates.</td></tr>
+  <tr><td>Make a whole graph a tool</td><td>Click the QNodes button at the right of the toolbar (or the graph menu ›
+    <i>Export as Processing tool…</i>). The graph's layers become the tool's inputs, what its viewers and exports show become its
+    outputs; tick the values people may change and give them names (double-click). Your graph stays as it is; the tool is saved in
+    your library (or the team library). Export again after a change: your choices are remembered.</td></tr>
   <tr><td>Clean up</td><td>A group whose nodes you deleted is still offered in the search. Right-click empty canvas ›
     <i>Remove unused groups</i> forgets them.</td></tr>
   <tr><td>Rename</td><td>Right-click › <i>Rename group…</i> (every copy shows the new name), or <i>Rename…</i> for this node only.</td></tr>

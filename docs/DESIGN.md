@@ -183,7 +183,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Group library: save a group (`.qngroup`), offered in every project; own and team folder
       (`core/grouplib.py`); renaming group sockets; removing unused groups
 - [x] Groups of the library as Processing algorithms (Processing Toolbox › QNodes; batch mode,
-      Model Builder, Python), `qgis_nodes/processing_provider.py`. A whole graph: group it, save it
+      Model Builder, Python), `qgis_nodes/processing_provider.py`; a whole graph in one click
+      (`core/graphtool.py`: layer inputs -> parameters, viewers/exports -> outputs, chosen values)
 - [ ] Python node SDK
 
 **Phase 3: external tools**
