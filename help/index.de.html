@@ -491,7 +491,7 @@ ihr in der Werkzeugleiste unter <b>Sample</b>.</p>
 <!-- ======================================================================= -->
 <section id="styling" data-title="Stile &amp; Beschriftungen">
 <h2><span class="n">9</span>Stile &amp; Beschriftungen</h2>
-<p>Wie Ergebnisse auf der Karte und in exportierten Dateien aussehen, gehört ebenfalls zum Graphen. Zwei Nodes (Kategorie <b>Style</b>)
+<p>Wie Ergebnisse auf der Karte und in exportierten Dateien aussehen, gehört ebenfalls zum Graphen. Nodes der Kategorie <b>Style</b>
 legen es fest, und keiner verändert die Daten: Eine Stiländerung aktualisiert nur die Karte und rechnet nichts davor neu.</p>
 <div class="grid">
   <div class="card"><b>Style</b><br>Symbolisierung: Einzelsymbol, kategorisiert, abgestuft, regelbasiert, Hitzekarte, Farbverläufe für Raster,
@@ -510,6 +510,27 @@ legen es fest, und keiner verändert die Daten: Eine Stiländerung aktualisiert 
   <li>Um von einem vorhandenen Aussehen auszugehen, nutzt <i>Stil › Stil laden…</i> unten im Dialog (jede <code>.qml</code>/<code>.sld</code>
     oder ein in einer Datenbank gespeicherter Stil).</li>
   <li>Der Style-Node speichert Beschriftungen nur, wenn ihr sie in seinem Dialog ändert; normalerweise gehören die Beschriftungen dem Labels-Node.</li>
+</ul>
+<h3>Schnelle Stil-Nodes</h3>
+<p>Für alltägliche Karten legen fünf weitere Nodes der Kategorie <b>Style</b> das Aussehen mit einfachen Feldern direkt am Node fest, ohne Dialog.
+Ihre Felder sind normale Eingänge, so kann z. B. ein Number-Node eine Linienbreite oder Schriftgröße steuern.</p>
+<table>
+  <tr><th style="width:150px">Node</th><th>Felder</th></tr>
+  <tr><td><b>Single colour</b></td><td>Farbe, Umrissfarbe, Umriss-/Linienbreite (mm), Punktgröße (mm), Deckkraft (%). Linien nutzen Farbe und Breite.</td></tr>
+  <tr><td><b>Categorized</b></td><td>Eine Farbe je Wert eines <b>Field</b>. <b>Colours</b>: <i>Random colours</i> (jeder Wert bekommt immer dieselbe Farbe,
+    in jedem Graphen und jedem Lauf) oder ein Farbverlauf. Bis zu 1000 Werte; für Zahlen nehmt Graduated.</td></tr>
+  <tr><td><b>Graduated</b></td><td>Farben nach Zahlenbereichen eines <b>Field</b>: <b>Classes</b>, <b>Method</b> (gleiche Intervalle, Quantile, natürliche
+    Unterbrechungen, „schöne“ Grenzen, Standardabweichung), <b>Colours</b> (ein Farbverlauf).</td></tr>
+  <tr><td><b>Raster colours</b></td><td>Ein <b>Band</b>, eingefärbt mit einem Farbverlauf. <b>Minimum</b> / <b>Maximum</b> (leer: Wertebereich des Bands),
+    <b>Mode</b> <i>Smooth</i> (fließend) oder <i>Classes</i> (Klassen).</td></tr>
+  <tr><td><b>Simple labels</b></td><td>Text aus einem <b>Field</b>, Größe (pt), Farbe und ein weißer <b>Halo</b> (Puffer), damit Beschriftungen lesbar bleiben.</td></tr>
+</table>
+<ul>
+  <li><b>Die Klassen kommen aus den Daten, die am Node ankommen</b>: in einer Vorschau aus der Stichprobe, in einem vollen Lauf aus allen Daten.
+    Ein voller Lauf hat also für jeden Wert eine Klasse, und die Klassengrenzen einer Vorschau können sich vom vollen Lauf unterscheiden.</li>
+  <li>Umriss, Breite, Punktgröße und Deckkraft von Categorized und Graduated liegen unter <i>Advanced</i>, ebenso <i>Invert colours</i>.</li>
+  <li>Sie lassen sich wie die anderen Stil-Nodes verketten, z. B. <code>… → Categorized → Simple labels → Viewer</code>, und der Export speichert ihr Aussehen.
+    Für alles, was sie nicht bieten (Regeln, Schriften, Platzierung, …), nehmt die Nodes Style und Labels.</li>
 </ul>
 <h3>Eigene Gestaltung von Vorschaulayern</h3>
 <p>Ihr könnt einen Vorschaulayer auch direkt in QGIS gestalten (Bedienfeld Layergestaltung oder Layereigenschaften). QNodes behält dieses

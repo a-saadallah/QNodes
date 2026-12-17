@@ -486,7 +486,7 @@ the graph: at the layer input nodes, and at nodes that make data without any inp
 <!-- ======================================================================= -->
 <section id="styling" data-title="Styles &amp; labels">
 <h2><span class="n">9</span>Styles &amp; labels</h2>
-<p>How results look on the map and in exported files is part of the graph too. Two nodes (category <b>Style</b>) set it, and
+<p>How results look on the map and in exported files is part of the graph too. Nodes in the category <b>Style</b> set it, and
 neither changes the data: a style change only updates the map, it never recomputes anything before it.</p>
 <div class="grid">
   <div class="card"><b>Style</b><br>Symbology: single symbol, categorized, graduated, rule-based, heatmap, raster colour ramps,
@@ -505,6 +505,27 @@ neither changes the data: a style change only updates the map, it never recomput
   <li>To start from an existing look, use <i>Style › Load Style…</i> at the bottom of the dialog (any <code>.qml</code>/<code>.sld</code>
     or a style saved in a database).</li>
   <li>The Style node only stores labels if you change them in its dialog; normally the Labels node owns the labels.</li>
+</ul>
+<h3>Quick style nodes</h3>
+<p>For everyday maps, five more nodes in the <b>Style</b> category set the look with plain fields on the node, no dialog. Their fields
+are normal inputs, so a Number node can drive a line width or a label size.</p>
+<table>
+  <tr><th style="width:150px">Node</th><th>Fields</th></tr>
+  <tr><td><b>Single colour</b></td><td>Colour, outline colour, outline / line width (mm), point size (mm), opacity (%). Lines use the colour and the width.</td></tr>
+  <tr><td><b>Categorized</b></td><td>A colour per value of a <b>Field</b>. <b>Colours</b>: <i>Random colours</i> (each value always gets the same colour,
+    in every graph and every run) or a colour ramp. Up to 1000 values; for numbers use Graduated.</td></tr>
+  <tr><td><b>Graduated</b></td><td>Colours by number ranges of a <b>Field</b>: <b>Classes</b>, <b>Method</b> (equal interval, quantile, natural breaks,
+    pretty breaks, standard deviation), <b>Colours</b> (a ramp).</td></tr>
+  <tr><td><b>Raster colours</b></td><td>One <b>Band</b> coloured with a ramp. <b>Minimum</b> / <b>Maximum</b> (empty: the band's range),
+    <b>Mode</b> <i>Smooth</i> or <i>Classes</i>.</td></tr>
+  <tr><td><b>Simple labels</b></td><td>Text from a <b>Field</b>, size (pt), colour, and a white <b>Halo</b> so labels stay readable.</td></tr>
+</table>
+<ul>
+  <li><b>Classes come from the data that arrives at the node</b>: in a preview from the sample, in a full run from all the data. So a full
+    run has a class for every value, and the class limits of a preview may differ from the full run.</li>
+  <li>Outline, width, point size and opacity of Categorized and Graduated are under <i>Advanced</i>; so is <i>Invert colours</i>.</li>
+  <li>They chain like the other style nodes, e.g. <code>… → Categorized → Simple labels → Viewer</code>, and Export saves their look.
+    For anything they do not offer (rules, fonts, placement, …) use the Style and Labels nodes.</li>
 </ul>
 <h3>Your own styling of preview layers</h3>
 <p>You can also style a preview layer directly in QGIS (Layer Styling panel or layer properties). QNodes keeps that look, its place

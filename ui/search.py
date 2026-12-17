@@ -30,6 +30,8 @@ FAVOURITES = [
     "native:rastercalc",
     "qnodes.math",
     "qnodes.number",
+    "qnodes.style_categorized",
+    "qnodes.labels_simple",
 ]
 MAX_RESULTS = 150
 

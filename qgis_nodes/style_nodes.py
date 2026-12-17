@@ -15,11 +15,12 @@ from qgis.core import QgsMapLayer
 from ..core.registry import NodeContext, NodeRegistry, NodeType
 from ..core.sockets import SocketDef, SocketType
 from . import styling
+from .quick_styles import QUICK_STYLE_TYPES
 
 T = SocketType
 STYLE_TYPE_ID = "qnodes.style"
 LABELS_TYPE_ID = "qnodes.labels"
-STYLE_TYPES = (STYLE_TYPE_ID, LABELS_TYPE_ID)
+STYLE_TYPES = (STYLE_TYPE_ID, LABELS_TYPE_ID, *QUICK_STYLE_TYPES)  # nodes that only change the look
 
 
 def stored_xml(value: Any) -> str:

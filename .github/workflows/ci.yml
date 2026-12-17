@@ -47,6 +47,7 @@ jobs:
       - run: python3 tests_qgis/editor_test.py
       - run: python3 tests_qgis/params_test.py
       - run: python3 tests_qgis/style_test.py
+      - run: python3 tests_qgis/quick_style_test.py
 
   package:
     name: Plugin zip

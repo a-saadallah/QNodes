@@ -81,6 +81,11 @@ def apply_style(layer: QgsMapLayer, xml: str, categories: int) -> None:
     ok, error = layer.importNamedStyle(doc, _flags(categories))
     if not ok:
         raise RuntimeError(f"could not apply the style: {error}")
+    mark_styled(layer, categories)
+
+
+def mark_styled(layer: QgsMapLayer, categories: int) -> None:
+    """Record that the graph set these style categories on `layer` (Viewer, Export)."""
     layer.setCustomProperty(STYLE_PROPERTY, graph_categories(layer) | categories)
     layer.triggerRepaint()
 

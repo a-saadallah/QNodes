@@ -638,6 +638,15 @@ class NodeItem(QGraphicsItem):
                 mid | int(Qt.AlignmentFlag.AlignLeft),
                 fm.elidedText(label, Qt.TextElideMode.ElideRight, label_w),
             )
+        swatch = QColor(shown) if sdef.meta.get("widget") == "color" else None
+        if swatch is not None and swatch.isValid():  # a colour: show it, not its #code
+            box = QRectF(inner.right() - 30, f.top() + 4, 30, f.height() - 8)
+            painter.setPen(QPen(QColor(255, 255, 255, 110), 1))  # visible for dark colours too
+            painter.setBrush(QColor("#ffffff"))  # under transparent colours
+            painter.drawRoundedRect(box, 3, 3)
+            painter.setBrush(swatch)
+            painter.drawRoundedRect(box, 3, 3)
+            return
         painter.setPen(theme.FIELD_TEXT)
         painter.drawText(
             QRectF(inner.right() - value_w, f.top(), value_w, f.height()),

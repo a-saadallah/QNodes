@@ -9,7 +9,7 @@ from qgis.core import QgsApplication, QgsMessageLog
 from ..core import builtin_nodes
 from ..core.manifest import discover_manifests, make_node_type
 from ..core.registry import NodeRegistry
-from . import io_nodes, processing_nodes, style_nodes
+from . import io_nodes, processing_nodes, quick_styles, style_nodes
 from .io_adapter import QgisIOAdapter
 
 LOG_TAG = "QNodes"
@@ -26,6 +26,7 @@ def build_registry() -> NodeRegistry:
     builtin_nodes.register(registry)
     io_nodes.register(registry)
     style_nodes.register(registry)
+    quick_styles.register(registry)
     registry.output_sampler = io_nodes.sample_outputs  # previews of data made by a node (random points)
     added, skipped = processing_nodes.register(registry)
     QgsMessageLog.logMessage(f"{added} Processing algorithms available as nodes ({skipped} skipped)", LOG_TAG)
