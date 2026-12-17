@@ -38,8 +38,10 @@ class QNodes:
         return QCoreApplication.translate("QNodes", message)
 
     def initGui(self) -> None:  # noqa: N802 (QGIS API)
+        from .ui.graphbar import plugin_icon
+
         self.action = QAction(
-            QgsApplication.getThemeIcon("/processingModel.svg"),
+            plugin_icon(),
             self.tr("QNodes Editor"),
             self.iface.mainWindow(),
         )

@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import os
+
 from qgis.core import QgsApplication
 from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QHBoxLayout, QMenu, QTabBar, QToolButton, QWidget
 
 
 def icon(name: str):
     return QgsApplication.getThemeIcon(f"/{name}")
+
+
+PLUGIN_ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon.svg")
+
+
+def plugin_icon() -> QIcon:
+    """The QNodes icon (icon.svg; icon.png is the same at 64 px, for the Plugin Manager)."""
+    return QIcon(PLUGIN_ICON)
 
 
 class GraphBar(QWidget):

@@ -1,4 +1,4 @@
-# QNodes
+# <img src="icon.svg" width="40" align="top" alt=""> QNodes
 
 **Node-based, non-destructive processing for QGIS.**
 

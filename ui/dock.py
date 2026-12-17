@@ -44,7 +44,7 @@ from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from ..qgis_nodes.style_nodes import STYLE_TYPES
 from ..qgis_nodes.tool_settings import tool_config
 from . import theme
-from .graphbar import GraphBar, icon
+from .graphbar import GraphBar, icon, plugin_icon
 from .help import open_help
 from .scene import GraphScene
 from .task import GraphTask
@@ -80,6 +80,7 @@ class QNodesDock(QDockWidget):
     def __init__(self, iface, registry, parent=None) -> None:
         super().__init__("QNodes", parent)
         self.setObjectName("QNodesDock")
+        self.setWindowIcon(plugin_icon())  # shown when the dock floats
         self.iface = iface
         self.registry = registry
         self.engine = Engine(registry, config=tool_config())  # shared: cache keys are content hashes

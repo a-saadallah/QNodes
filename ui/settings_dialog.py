@@ -58,6 +58,9 @@ class SettingsDialog(QDialog):
     def __init__(self, registry, parent=None, user_packs_dir: str | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("QNodes Settings")
+        from .graphbar import plugin_icon
+
+        self.setWindowIcon(plugin_icon())
         self.resize(780, 460)
         self.manifests = list(getattr(registry, "manifests", {}).values())
         self.user_packs_dir = user_packs_dir
