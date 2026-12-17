@@ -772,6 +772,99 @@ assert not caught, caught[0]
 assert counts["First N features"] == 10 and counts["Full data"] == 200, counts
 assert 10 <= counts["Random %"] <= 40 and counts["Preview region"] == 20, counts
 
+# --- node groups: Ctrl+G, run, edit inside, "+" socket, pickers, copy, ungroup ---
+from qgis.PyQt.QtGui import QKeyEvent  # noqa: E402
+
+from qnodes.core import nodegroups  # noqa: E402
+
+grp_graph = Graph(reg)
+grp_graph.add_node("qnodes.vector_input", id="in", values={"layer": pts.id()}, position=(0.0, 0.0))
+grp_graph.add_node("native:buffer", id="buf", values={"DISTANCE": 5.0}, position=(300.0, 0.0))
+grp_graph.add_node("native:centroids", id="cen", position=(600.0, 0.0))
+grp_graph.add_node("qnodes.viewer", id="v", position=(900.0, 0.0))
+grp_graph.connect("in", "layer", "buf", "INPUT")
+grp_graph.connect("buf", "OUTPUT", "cen", "INPUT")
+grp_graph.connect("cen", "OUTPUT", "v", "layer")
+grp_tab = dock._add_tab("Groups", grp_graph)
+gs = grp_tab.scene
+pump()
+run_and_wait()
+before_count = QgsProject.instance().mapLayer(dock.viewer_layers[(grp_tab.id, "v")]).featureCount()
+
+
+def key(k, mods=Qt.KeyboardModifier.NoModifier):
+    view.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, mods))
+    pump()
+
+
+gs.clearSelection()
+gs.node_items["buf"].setSelected(True)
+gs.node_items["cen"].setSelected(True)
+key(Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+assert gs.undo_stack.undoText() == "Group", gs.undo_stack.undoText()
+(gnode,) = [n for n in gs.graph.nodes.values() if n.type_id.startswith("group:")]
+assert set(gs.graph.nodes) == {"in", "v", gnode.id}
+gitem = gs.node_items[gnode.id]
+assert gitem.title == "Group 1" and len(gitem.node_type.inputs) == 1 and len(gitem.node_type.outputs) == 1
+run_and_wait()
+shown = QgsProject.instance().mapLayer(dock.viewer_layers[(grp_tab.id, "v")])
+assert shown.featureCount() == before_count, (shown.featureCount(), before_count)
+assert gitem.status in ("ok", "cached"), (gitem.status, dock.status.text())
+assert (grp_tab.id, "v") in dock.viewer_layers
+
+# Tab on the selected group node: its inside; results and breadcrumbs follow
+key(Qt.Key.Key_Tab)
+assert gs.path == [gnode.id] and set(gs.node_items) >= {"buf", "cen"}, gs.path
+assert gs.node_items["buf"].status in ("ok", "cached"), gs.node_items["buf"].status
+assert view.crumbs.isVisible() and "Group 1" in view.crumbs.text() and "Groups" in view.crumbs.text()
+assert [layer.name() for layer in gs.upstream_layers("buf", "INPUT")] == ["Trees"]  # pickers see through
+# the "+" socket of Group Input: a new group input (Distance), filled with the current value
+gin = next(i for i in gs.node_items.values() if i.node.type_id == nodegroups.GROUP_INPUT)
+gs.begin_edit()
+assert gs.connect_sockets(
+    gin.socket(True, nodegroups.NEW_SOCKET), gs.node_items["buf"].socket(False, "DISTANCE")
+)
+gs.end_edit("Connect")
+group = gs.root.groups[nodegroups.group_id_of(gnode.type_id)]
+assert [s.name for s in group.inputs][-1] == "distance" and group.inputs[-1].default == 5.0, group.inputs
+gs.set_value("cen", "ALL_PARTS", True)
+assert gs.path == [gnode.id]
+gs.undo_stack.undo()  # undo stays inside the group
+assert gs.path == [gnode.id] and not gs.graph.nodes["cen"].values.get("ALL_PARTS")
+key(Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)  # back out
+assert gs.path == [] and not view.crumbs.isVisible()
+gitem = gs.node_items[gnode.id]
+assert [s.name for s in gitem.node_type.inputs] == [group.inputs[0].name, "distance"]
+gs.set_value(gnode.id, "distance", 50.0)  # the group node's own field drives the inner buffer
+run_and_wait()
+assert gs.results[f"{gnode.id}/buf"].status.value == "ok", gs.results
+assert gs.node_items[gnode.id].status == "ok", dock.status.text()
+
+# copy the group node into another graph: the group comes along
+gs.clearSelection()
+gitem.setSelected(True)
+copied = gs._copy_data([gitem])
+other = dock._add_tab("Other", Graph(reg))
+other.scene._paste_data(copied, at=QPointF(0, 0))
+(pasted,) = [n for n in other.scene.root.nodes.values() if n.type_id == gnode.type_id]
+assert nodegroups.group_id_of(gnode.type_id) in other.scene.root.groups
+dock.activate(dock.tabs.index(grp_tab))
+# saved with the project and read back
+again = Graph.from_dict(json.loads(json.dumps(gs.root.to_dict())), reg)
+assert again.to_dict() == gs.root.to_dict()
+
+# ungroup: the nodes come back, linked as before
+gs.clearSelection()
+gs.node_items[gnode.id].setSelected(True)
+key(Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+assert {"buf", "cen"} <= set(gs.graph.nodes) and not gs.root.groups, list(gs.graph.nodes)
+assert gs.graph.nodes["buf"].values["DISTANCE"] == 50.0  # the group node's value moved in
+run_and_wait()
+assert gs.node_items["cen"].status in ("ok", "cached") and gs.node_items["v"].status in ("ok", "cached")
+gs.undo_stack.undo()
+assert gs.root.groups and gnode.id in gs.graph.nodes
+print("node groups ok")
+
 # --- trust: graphs from a project or file ask once before writing files, running tools, ... ---
 from qgis.core import QgsSettings  # noqa: E402
 

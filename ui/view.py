@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import html
 import math
 
 from qgis.PyQt.QtCore import QPoint, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QMenu
+from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, QLabel, QMenu
 
 from . import theme
 from .help import open_help
 from .items import NodeItem, SocketItem
 from .scene import GraphScene
 from .search import NodeSearch
+
+GROUP_IO = ("qnodes.group_input", "qnodes.group_output")
 
 ZOOM_MIN, ZOOM_MAX = 0.15, 3.0
 
@@ -24,6 +27,8 @@ Drag a node onto a link         insert it (hold Alt: just move)
 Ctrl + right-drag               cut links
 Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
+Ctrl+G · Ctrl+Alt+G             group selected · ungroup
+Double-click group / Tab        edit group (Ctrl+Tab: back out)
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
 Esc                             stop the running graph
@@ -55,6 +60,19 @@ class GraphView(QGraphicsView):
         self.setStyleSheet("QGraphicsView { background: #1d1d1d; border: none; }")
         self._pan: QPoint | None = None
         self._cut: QGraphicsPathItem | None = None
+        self.root_name = "Graph"  # the tab's name, first in the breadcrumbs (set by the dock)
+        # Inside a group: where you are, each part clickable to go back out.
+        self.crumbs = QLabel(self)
+        self.crumbs.setObjectName("QNodesBreadcrumbs")
+        self.crumbs.setTextFormat(Qt.TextFormat.RichText)
+        self.crumbs.setStyleSheet(
+            "QLabel { background: rgba(40,40,40,220); color: #e6e6e6; border: 1px solid #4a4a4a;"
+            " border-radius: 4px; padding: 3px 8px; }"
+        )
+        self.crumbs.linkActivated.connect(self._crumb_clicked)
+        self.crumbs.move(8, 8)
+        self.crumbs.hide()
+        scene.pathChanged.connect(self._path_changed)
         self.centerOn(0, 0)
 
     def set_graph_scene(self, scene: GraphScene) -> None:
@@ -63,9 +81,39 @@ class GraphView(QGraphicsView):
             self.gscene.removeItem(self._cut)
             self._cut = None
         self._pan = None
+        try:
+            self.gscene.pathChanged.disconnect(self._path_changed)
+        except (TypeError, RuntimeError):
+            pass
         self.gscene = scene
         scene.search_opener = self._open_link_search
+        scene.pathChanged.connect(self._path_changed)
         self.setScene(scene)
+        self.update_breadcrumbs()
+
+    # ---- groups: where you are ----------------------------------------------------
+
+    def update_breadcrumbs(self) -> None:
+        names = self.gscene.breadcrumbs()
+        if not names:
+            self.crumbs.hide()
+            return
+        parts = [f'<a href="0" style="color:#8ab4ff;">{html.escape(self.root_name)}</a>']
+        for i, name in enumerate(names[:-1], start=1):
+            parts.append(f'<a href="{i}" style="color:#8ab4ff;">{html.escape(name)}</a>')
+        parts.append(f"<b>{html.escape(names[-1])}</b>")
+        hint = ' <span style="color:#9a9a9a;">· Ctrl+Tab: back</span>'
+        self.crumbs.setText(" › ".join(parts) + hint)
+        self.crumbs.adjustSize()
+        self.crumbs.show()
+        self.crumbs.raise_()
+
+    def _crumb_clicked(self, href: str) -> None:
+        self.gscene.exit_group(len(self.gscene.path) - int(href))
+
+    def _path_changed(self) -> None:
+        self.update_breadcrumbs()
+        self.frame()
 
     def view_state(self) -> tuple:
         return self.transform(), self.mapToScene(self.viewport().rect().center())
@@ -233,6 +281,13 @@ class GraphView(QGraphicsView):
             menu.addAction("Duplicate\tShift+D", self.gscene.duplicate_selected)
             menu.addAction("Mute / unmute\tM", self.gscene.toggle_mute)
             menu.addAction("Collapse / expand\tH", self.gscene.toggle_collapsed)
+            menu.addAction("Group\tCtrl+G", self.gscene.group_selected)
+            if isinstance(item, NodeItem) and self.gscene.is_group_node(item.node.id):
+                menu.addAction("Edit group\tTab", lambda: self.gscene.enter_group(item))
+                menu.addAction("Rename group…", lambda: self._rename_group(item))
+                menu.addAction("Ungroup\tCtrl+Alt+G", self.gscene.ungroup_selected)
+            elif isinstance(item, NodeItem) and item.node.type_id in GROUP_IO:
+                menu.addAction("Remove unused group sockets", self.gscene.remove_unused_group_sockets)
             if isinstance(item, NodeItem):
                 menu.addAction("Parameters…\tDouble-click", lambda: self.gscene.open_parameters(item))
                 menu.addAction("Rename…", item.open_title_editor)
@@ -247,6 +302,8 @@ class GraphView(QGraphicsView):
             menu.addAction("Copy\tCtrl+C", self.gscene.copy_selected)
             menu.addAction("Delete\tX", self.gscene.delete_selected)
         menu.addAction("Paste\tCtrl+V", lambda: self.gscene.paste(scene_pos))
+        if self.gscene.path:
+            menu.addAction("Back out of group\tCtrl+Tab", self.gscene.exit_group)
         menu.addSeparator()
         menu.addAction("Frame all\tHome", self.frame)
         menu.addAction("Help\tF1", open_help)
@@ -262,8 +319,18 @@ class GraphView(QGraphicsView):
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
         s = self.gscene
-        if (key == Qt.Key.Key_A and shift and not ctrl) or key == Qt.Key.Key_Tab:
+        alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        picked = s.selected_nodes()
+        if key == Qt.Key.Key_Tab and ctrl:
+            s.exit_group()
+        elif key == Qt.Key.Key_Tab and len(picked) == 1 and s.is_group_node(picked[0].node.id):
+            s.enter_group(picked[0])
+        elif (key == Qt.Key.Key_A and shift and not ctrl) or key == Qt.Key.Key_Tab:
             self.open_search()
+        elif key == Qt.Key.Key_G and ctrl and alt:
+            s.ungroup_selected()
+        elif key == Qt.Key.Key_G and ctrl:
+            s.group_selected()
         elif key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace, Qt.Key.Key_X) and not ctrl:
             s.delete_selected()
         elif key == Qt.Key.Key_D and shift:
@@ -295,6 +362,11 @@ class GraphView(QGraphicsView):
             super().keyPressEvent(event)
             return
         event.accept()
+
+    def _rename_group(self, item: NodeItem) -> None:
+        name, ok = QInputDialog.getText(self, "Rename group", "Group name:", text=item.node_type.label)
+        if ok:
+            self.gscene.rename_group(item, name)
 
     def focusNextPrevChild(self, next_: bool) -> bool:  # noqa: N802
         return False  # keep Tab for the add-node search

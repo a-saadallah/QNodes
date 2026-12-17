@@ -83,11 +83,23 @@ class Link:
 
 
 class Graph:
-    def __init__(self, registry: NodeRegistry) -> None:
-        self.registry = registry
+    def __init__(self, registry: NodeRegistry, groups: dict | None = None, owner=None, root=None) -> None:
+        """`groups`: the node groups of the graph file (shared by its inner graphs);
+        `owner`: the group whose inside this graph is (None: the top graph)."""
+        from .nodegroups import GroupRegistry, base_registry
+
+        self.groups: dict = groups if groups is not None else {}
+        self.owner = owner
+        self._root = root
+        self.registry = GroupRegistry(base_registry(registry), self.groups, owner)
         self.nodes: dict[str, Node] = {}
         self.links: list[Link] = []
         self.meta: dict[str, Any] = {}
+
+    @property
+    def root(self) -> Graph:
+        """The top graph of the file (itself, unless this is the inside of a group)."""
+        return self._root or self
 
     # ---- editing -----------------------------------------------------------
 
@@ -108,10 +120,22 @@ class Graph:
         self.links = [l for l in self.links if node_id not in (l.from_node, l.to_node)]
 
     def connect(self, from_node: str, from_socket: str, to_node: str, to_socket: str) -> Link:
+        from .nodegroups import GROUP_INPUT, GROUP_OUTPUT, NEW_SOCKET
+
         src = self._node(from_node)
         dst = self._node(to_node)
         src_def = self.registry.get(src.type_id).output(from_socket)
         dst_def = self.registry.get(dst.type_id).input(to_socket)
+        if NEW_SOCKET in (from_socket, to_socket) and self.owner is not None:
+            # The empty "+" socket of Group Input / Output: add a socket to the group.
+            if from_socket == to_socket:
+                raise GraphError("connect the new group socket to a node")
+            if from_socket == NEW_SOCKET and src.type_id == GROUP_INPUT:
+                src_def = self.owner.add_socket("inputs", dst_def, dst.values.get(to_socket, dst_def.default))
+                from_socket = src_def.name
+            elif to_socket == NEW_SOCKET and dst.type_id == GROUP_OUTPUT:
+                dst_def = self.owner.add_socket("outputs", src_def)
+                to_socket = dst_def.name
         if not can_link(src_def, dst_def):
             raise GraphError(
                 f"cannot connect {src_def.type.value} -> {dst_def.type.value} "
@@ -229,13 +253,27 @@ class Graph:
     # ---- serialisation ------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "format": FORMAT_NAME,
             "version": FORMAT_VERSION,
             "meta": self.meta,
             "nodes": [n.to_dict() for n in self.nodes.values()],
             "links": [l.to_dict() for l in self.links],
         }
+        if self.owner is None and self.groups:
+            data["groups"] = {gid: g.to_dict() for gid, g in self.groups.items()}
+        return data
+
+    def _load(self, nodes: list, links: list, strict: bool) -> None:
+        for nd in nodes:
+            node = Node.from_dict(nd)
+            if strict and node.type_id not in self.registry:
+                raise GraphError(f"unknown node type '{node.type_id}'")
+            self.nodes[node.id] = node
+        for ld in links:
+            link = Link.from_dict(ld)
+            if link.from_node in self.nodes and link.to_node in self.nodes:
+                self.links.append(link)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], registry: NodeRegistry, strict: bool = False) -> Graph:
@@ -246,21 +284,17 @@ class Graph:
             raise GraphError("not a QNodes graph")
         if int(data.get("version", 0)) > FORMAT_VERSION:
             raise GraphError(f"graph format v{data['version']} is newer than this QNodes (v{FORMAT_VERSION})")
+        from .nodegroups import add_groups
+
         g = cls(registry)
         g.meta = dict(data.get("meta", {}))
-        for nd in data.get("nodes", []):
-            node = Node.from_dict(nd)
-            if strict and node.type_id not in registry:
-                raise GraphError(f"unknown node type '{node.type_id}'")
-            g.nodes[node.id] = node
-        for ld in data.get("links", []):
-            link = Link.from_dict(ld)
-            if link.from_node in g.nodes and link.to_node in g.nodes:
-                g.links.append(link)
+        add_groups(g, data.get("groups") or {}, strict)
+        g._load(data.get("nodes", []), data.get("links", []), strict)
         return g
 
     def missing_types(self) -> set[str]:
-        return {n.type_id for n in self.nodes.values() if n.type_id not in self.registry}
+        graphs = [self, *(group.graph for group in self.groups.values())] if self.owner is None else [self]
+        return {n.type_id for gr in graphs for n in gr.nodes.values() if n.type_id not in gr.registry}
 
 
 def changed_nodes(old: Graph, new: Graph) -> set[str]:

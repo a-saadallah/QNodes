@@ -310,6 +310,7 @@ keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf
   <tr><td><span class="swatch" style="background:#33507a"></span></td><td><b>Processing / PDAL</b> und <b>Point Cloud</b> (Punktwolken) <span class="hex">#33507a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: Kommandozeilen-Programme aus Node-Packs <span class="hex">#5a3a7a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node-Gruppen</b>: ein Gruppen-Node, Group Input und Group Output (siehe <a href="#groups">Node-Gruppen</a>) <span class="hex">#2f5a2f</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: Mathematik und Hilfsmittel <span class="hex">#3c4a5e</span></td></tr>
   <tr><td><span class="swatch" style="background:#3a3a3a"></span></td><td>Andere Kategorien <span class="hex">#3a3a3a</span></td></tr>
   <tr><td><span class="swatch" style="background:#7a1f1f"></span></td><td><b>Missing</b>: Der Node-Typ ist hier nicht installiert (z. B. ein Graph von einem anderen Rechner, der ein Node-Pack nutzt, das ihr nicht habt) <span class="hex">#7a1f1f</span></td></tr>
@@ -603,8 +604,36 @@ nach einem Puffer Polygone), beginnt die Vorschau mit einem Standardstil.</p>
 </section>
 
 <!-- ======================================================================= -->
+<section id="groups" data-title="Node-Gruppen">
+<h2><span class="n">11</span>Node-Gruppen</h2>
+<p>Eine Gruppe fasst mehrere Nodes zu einem Node zusammen: Große Graphen bleiben übersichtlich, und ein Teil lässt sich wiederverwenden.
+Innen ändert sich nichts: Rechnen, Vorschau, Cache und Stopp funktionieren wie bei denselben Nodes außerhalb.</p>
+<table>
+  <tr><th style="width:190px">Um…</th><th>Macht ihr Folgendes</th></tr>
+  <tr><td>eine Gruppe zu bilden</td><td>Nodes auswählen und <kbd>Strg</kbd>+<kbd>G</kbd> drücken (oder Rechtsklick › <i>Group</i>). Jede Verbindung in
+    die Auswahl hinein wird ein Eingang des Gruppen-Nodes, jede Verbindung heraus ein Ausgang.</td></tr>
+  <tr><td>das Innere zu bearbeiten</td><td>Doppelklick auf den Gruppen-Node, oder ihn auswählen und <kbd>Tab</kbd> drücken. Die Leiste oben links zeigt,
+    wo ihr seid; ein Klick auf einen Namen darin oder <kbd>Strg</kbd>+<kbd>Tab</kbd> führt wieder hinaus. Ergebnisse und Auswahllisten funktionieren innen wie außen.</td></tr>
+  <tr><td>einen Ein- oder Ausgang hinzuzufügen</td><td>Innen gibt <b>Group Input</b> die Eingänge des Gruppen-Nodes an die Nodes weiter, <b>Group Output</b>
+    sammelt, was die Gruppe zurückgibt. Beide haben einen leeren, gestrichelten Anschluss: Verbindet einen Node damit, um der Gruppe einen Anschluss
+    hinzuzufügen. Ein neuer Eingang übernimmt Typ, Namen und aktuellen Wert des verbundenen Eingangs und erscheint als Feld am Gruppen-Node.</td></tr>
+  <tr><td>unbenutzte Anschlüsse zu entfernen</td><td>Innen Rechtsklick auf Group Input oder Group Output › <i>Remove unused group sockets</i>.</td></tr>
+  <tr><td>sie wiederzuverwenden</td><td>Den Gruppen-Node duplizieren oder kopieren, oder aus der Suche hinzufügen (<i>Node groups</i>). Alle Kopien teilen
+    eine Gruppe: Eine Änderung innen ändert jede Kopie. Beim Kopieren in einen anderen Graphen kommt die Gruppe mit.</td></tr>
+  <tr><td>umzubenennen</td><td>Rechtsklick › <i>Rename group…</i> (alle Kopien zeigen den neuen Namen), oder <i>Rename…</i> nur für diesen Node.</td></tr>
+  <tr><td>sie aufzulösen</td><td>Gruppen-Node auswählen und <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> drücken (oder Rechtsklick › <i>Ungroup</i>).
+    Die Nodes kommen verbunden wie vorher zurück, mit den Werten des Gruppen-Nodes.</td></tr>
+</table>
+<ul>
+  <li>Gruppen können Gruppen enthalten. Eine Gruppe kann sich nicht selbst enthalten.</li>
+  <li>Ein stummgeschalteter Gruppen-Node (<kbd>M</kbd>) reicht je Typ seinen ersten Eingang direkt durch.</li>
+  <li>Gruppen werden mit dem Graphen gespeichert (im Projekt oder in der <code>.qgn</code>-Datei).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="keys" data-title="Tastatur &amp; Maus">
-<h2><span class="n">11</span>Tastatur &amp; Maus</h2>
+<h2><span class="n">12</span>Tastatur &amp; Maus</h2>
 <h3>Aufbauen</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · Doppelklick auf die Arbeitsfläche</td><td>Node hinzufügen: tippen zum Suchen oder in den Gruppen
@@ -627,6 +656,8 @@ nach einem Puffer Polygone), beginnt die Vorschau mit einem Standardstil.</p>
   <tr><td class="key">Doppelklick auf den Node-Kopf</td><td>Node umbenennen</td></tr>
   <tr><td class="key"><kbd>Alt</kbd>+Klick auf einen Wert</td><td>Datendefinierter Ausdruck (wo erlaubt)</td></tr>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>D</kbd></td><td>Ausgewählte Nodes duplizieren</td></tr>
+  <tr><td class="key"><kbd>Strg</kbd>+<kbd>G</kbd> · <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd></td><td>Auswahl gruppieren · Gruppe auflösen (siehe <a href="#groups">Node-Gruppen</a>)</td></tr>
+  <tr><td class="key">Doppelklick auf Gruppen-Node · <kbd>Tab</kbd></td><td>Inneres der Gruppe bearbeiten; <kbd>Strg</kbd>+<kbd>Tab</kbd> führt hinaus</td></tr>
   <tr><td class="key"><kbd>Strg</kbd>+<kbd>C</kbd> · <kbd>Strg</kbd>+<kbd>V</kbd></td><td>Kopieren · Einfügen (auch zwischen Graphen)</td></tr>
   <tr><td class="key"><kbd>M</kbd></td><td>Stummschalten / wieder aktivieren</td></tr>
   <tr><td class="key"><kbd>H</kbd></td><td>Einklappen / ausklappen</td></tr>
@@ -653,7 +684,7 @@ nach einem Puffer Polygone), beginnt die Vorschau mit einem Standardstil.</p>
 
 <!-- ======================================================================= -->
 <section id="external" data-title="Externe Programme">
-<h2><span class="n">12</span>Externe Programme</h2>
+<h2><span class="n">13</span>Externe Programme</h2>
 <p>Kommandozeilen-Programme (CloudCompare, SNAP, WhiteboxTools, PDAL, eigene Skripte, …) werden über <b>Node-Packs</b> zu Nodes:
 kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms beschreiben. Programmieren ist nicht nötig.</p>
 <ul>
@@ -674,7 +705,7 @@ kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms bes
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Fehlerbehebung">
-<h2><span class="n">13</span>Fehlerbehebung</h2>
+<h2><span class="n">14</span>Fehlerbehebung</h2>
 <h3>Beim Drücken von Run passiert nichts</h3>
 <p>Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Die Statusleiste zeigt dann „Nothing to run“. Verbindet euren
 letzten Node mit dem Viewer oder klickt ihn mit <kbd>Strg</kbd>+<kbd>Shift</kbd> an.</p>
@@ -700,7 +731,7 @@ einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhän
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossar">
-<h2><span class="n">14</span>Glossar</h2>
+<h2><span class="n">15</span>Glossar</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>Ein Arbeitsablauf: Nodes und die Verbindungen zwischen ihnen. Ein Projekt kann mehrere haben.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>Ein Schritt: ein Layer, ein Wert, ein Werkzeug, ein Viewer oder ein Export.</td></tr>

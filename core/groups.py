@@ -14,12 +14,25 @@ RASTER = "Raster"
 POINT_CLOUD = "Point cloud"
 MESH = "Mesh"
 STYLE = "Style"
+NODE_GROUPS = "Node groups"
 UTILITIES = "Utilities"
 EXTERNAL = "External tools"
 OTHER = "Other tools"
 
 # Top groups in the order they are listed.
-ORDER = [FAVOURITES, INPUT_OUTPUT, VECTOR, RASTER, POINT_CLOUD, MESH, STYLE, UTILITIES, EXTERNAL, OTHER]
+ORDER = [
+    FAVOURITES,
+    NODE_GROUPS,
+    INPUT_OUTPUT,
+    VECTOR,
+    RASTER,
+    POINT_CLOUD,
+    MESH,
+    STYLE,
+    UTILITIES,
+    EXTERNAL,
+    OTHER,
+]
 
 # Processing groups that do not start with their kind of data.
 _PROCESSING_TOP = {
@@ -49,6 +62,8 @@ def group_of(category: str) -> tuple[str, str]:
             if low.startswith(prefix):
                 return top, group
         return _PROCESSING_TOP.get(low, OTHER), group
+    if category == "Group":  # the node groups of this graph file
+        return NODE_GROUPS, ""
     if category.startswith("Input / "):
         return INPUT_OUTPUT, category.removeprefix("Input / ").replace("Value", "Values")
     if category == "Output":

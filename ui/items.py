@@ -74,6 +74,12 @@ class SocketItem(QGraphicsItem):
         r = theme.SOCKET_RADIUS + (1.5 if self.hovered else 0)
         painter.setPen(QPen(theme.SOCKET_BORDER, 1.2))
         painter.setBrush(QBrush(color))
+        if self.sdef.meta.get("new_socket"):
+            # Group Input / Output: an empty socket; a link to it adds one to the group.
+            painter.setPen(QPen(theme.NODE_TEXT_DIM, 1.3, Qt.PenStyle.DashLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QPointF(0, 0), r, r)
+            return
         if self.is_multi:
             # Multi-input: a tall pill that takes any number of links.
             painter.drawRoundedRect(QRectF(-r * 0.8, -r * 1.6, r * 1.6, r * 3.2), r * 0.8, r * 0.8)
@@ -88,6 +94,8 @@ class SocketItem(QGraphicsItem):
     def hoverEnterEvent(self, event) -> None:  # noqa: N802
         self.hovered = True
         tip = f"{self.sdef.display_name} ({self.sdef.type.value})"
+        if self.sdef.meta.get("new_socket"):
+            tip = "Link a node here to add a " + ("group input" if self.is_output else "group output")
         if self.is_multi:
             tip += "<br>Takes several links"
         accepts = self.sdef.meta.get("accepts")
@@ -394,6 +402,7 @@ class NodeItem(QGraphicsItem):
             and row.sdef.name not in self.linked_inputs
             and (row.sdef.type not in DATA_TYPES or bool(row.sdef.meta.get("widget")))
             and not self.node.muted
+            and self.node.type_id != "qnodes.group_output"  # it only collects what the group gives
         )
 
     def row_at(self, pos: QPointF) -> Row | None:

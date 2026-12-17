@@ -306,6 +306,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><td><span class="swatch" style="background:#33507a"></span></td><td><b>Processing / PDAL</b> and <b>Point Cloud</b> <span class="hex">#33507a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: command-line tools from node packs <span class="hex">#5a3a7a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node groups</b>: a group node, Group Input and Group Output (see <a href="#groups">Node groups</a>) <span class="hex">#2f5a2f</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: math and helpers <span class="hex">#3c4a5e</span></td></tr>
   <tr><td><span class="swatch" style="background:#3a3a3a"></span></td><td>Other categories <span class="hex">#3a3a3a</span></td></tr>
   <tr><td><span class="swatch" style="background:#7a1f1f"></span></td><td><b>Missing</b>: the node type is not installed here (e.g. a graph from another computer that uses a node pack you do not have) <span class="hex">#7a1f1f</span></td></tr>
@@ -597,8 +598,36 @@ with a default style.</p>
 </section>
 
 <!-- ======================================================================= -->
+<section id="groups" data-title="Node groups">
+<h2><span class="n">11</span>Node groups</h2>
+<p>A group packs several nodes into one node, so big graphs stay readable and a part can be used again.
+Inside a group nothing changes: it runs, previews, caches and stops like the same nodes outside.</p>
+<table>
+  <tr><th style="width:190px">To…</th><th>Do this</th></tr>
+  <tr><td>Make a group</td><td>Select the nodes and press <kbd>Ctrl</kbd>+<kbd>G</kbd> (or right-click › <i>Group</i>). Every link into the
+    selection becomes an input of the group node, every link out of it an output.</td></tr>
+  <tr><td>Edit what is inside</td><td>Double-click the group node, or select it and press <kbd>Tab</kbd>. The bar at the top left shows where
+    you are; click a name in it, or press <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, to go back out. Results and pickers work inside as outside.</td></tr>
+  <tr><td>Add an input or output</td><td>Inside, <b>Group Input</b> hands the group node's inputs to the nodes, <b>Group Output</b> collects what
+    the group gives back. Each has an empty, dashed socket: link a node to it to add a socket to the group. A new input takes the type,
+    name and current value of the input you linked it to, and shows up as a field on the group node.</td></tr>
+  <tr><td>Remove unused sockets</td><td>Inside, right-click Group Input or Group Output › <i>Remove unused group sockets</i>.</td></tr>
+  <tr><td>Use it again</td><td>Duplicate or copy the group node, or add it from the search (<i>Node groups</i>). All copies share one
+    group: editing the inside changes every copy. Copying to another graph takes the group along.</td></tr>
+  <tr><td>Rename</td><td>Right-click › <i>Rename group…</i> (every copy shows the new name), or <i>Rename…</i> for this node only.</td></tr>
+  <tr><td>Take apart</td><td>Select the group node and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> (or right-click › <i>Ungroup</i>).
+    The nodes come back linked as before, with the group node's values.</td></tr>
+</table>
+<ul>
+  <li>Groups can contain groups. A group cannot contain itself.</li>
+  <li>Muting a group node (<kbd>M</kbd>) passes its first input of each type straight through.</li>
+  <li>Groups are saved with the graph (in the project or <code>.qgn</code> file).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="keys" data-title="Keyboard & mouse">
-<h2><span class="n">11</span>Keyboard &amp; mouse</h2>
+<h2><span class="n">12</span>Keyboard &amp; mouse</h2>
 <h3>Building</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node: type to search, or browse the groups
@@ -621,6 +650,8 @@ with a default style.</p>
   <tr><td class="key">Double-click node header</td><td>Rename the node</td></tr>
   <tr><td class="key"><kbd>Alt</kbd>+click a value</td><td>Data-defined expression (where allowed)</td></tr>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>D</kbd></td><td>Duplicate selected nodes</td></tr>
+  <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>G</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd></td><td>Group selected nodes · ungroup (see <a href="#groups">Node groups</a>)</td></tr>
+  <tr><td class="key">Double-click a group node · <kbd>Tab</kbd></td><td>Edit the group's inside; <kbd>Ctrl</kbd>+<kbd>Tab</kbd> backs out</td></tr>
   <tr><td class="key"><kbd>Ctrl</kbd>+<kbd>C</kbd> · <kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Copy · paste (also between graphs)</td></tr>
   <tr><td class="key"><kbd>M</kbd></td><td>Mute / unmute</td></tr>
   <tr><td class="key"><kbd>H</kbd></td><td>Collapse / expand</td></tr>
@@ -647,7 +678,7 @@ with a default style.</p>
 
 <!-- ======================================================================= -->
 <section id="external" data-title="External tools">
-<h2><span class="n">12</span>External tools</h2>
+<h2><span class="n">13</span>External tools</h2>
 <p>Command-line programs (CloudCompare, SNAP, WhiteboxTools, PDAL, your own scripts, …) become nodes through <b>node packs</b>:
 small YAML files that describe the tool's inputs, outputs and command line. No programming needed.</p>
 <ul>
@@ -668,7 +699,7 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Troubleshooting">
-<h2><span class="n">13</span>Troubleshooting</h2>
+<h2><span class="n">14</span>Troubleshooting</h2>
 <h3>Nothing happens when I press Run</h3>
 <p>Only nodes connected to a <b>Viewer</b> or <b>Export</b> run. The status bar says "Nothing to run" in that case. Connect your last node
 to the Viewer, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click it.</p>
@@ -693,7 +724,7 @@ Statistics, counts and anything that depends on neighbours can differ. Use Run f
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossary">
-<h2><span class="n">14</span>Glossary</h2>
+<h2><span class="n">15</span>Glossary</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>A workflow: nodes and the links between them. A project can have several.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>One step: a layer, a value, a tool, a Viewer or an Export.</td></tr>

@@ -15,6 +15,7 @@ from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QPainterPath
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
+from ..core import nodegroups
 from ..core.engine import NodeResult, Status
 from ..core.graph import Graph, GraphError, Link
 from ..core.registry import NodeRegistry
@@ -82,14 +83,18 @@ class SnapshotCommand(QUndoCommand):
 class GraphScene(QGraphicsScene):
     # True when the change can alter results (re-run), False for layout only.
     graphEdited = pyqtSignal(bool)  # noqa: N815
-    runNodeRequested = pyqtSignal(str)  # noqa: N815
+    runNodeRequested = pyqtSignal(list)  # noqa: N815  ids in the flattened graph (see nodegroups)
+    pathChanged = pyqtSignal()  # noqa: N815  entered or left a group
     message = pyqtSignal(str)
 
     def __init__(self, registry: NodeRegistry, layer_provider: LayerProvider | None = None, parent=None):
         super().__init__(parent)
-        self.registry = registry
+        self.base_registry = registry
         self.layers = layer_provider or LayerProvider()
-        self.graph = Graph(registry)
+        self.root = Graph(registry)  # the whole graph file; `graph` is the part shown
+        self.path: list[str] = []  # group nodes entered, from the top graph inwards
+        # Last run's results, by id in the flattened graph ("<group node>/<inner node>").
+        self.results: dict[str, NodeResult] = {}
         self.node_items: dict[str, NodeItem] = {}
         self.link_items: dict[Link, LinkItem] = {}
         self.undo_stack = QUndoStack(self)
@@ -113,19 +118,87 @@ class GraphScene(QGraphicsScene):
     # model <-> items
     # =========================================================================
 
+    # ---- the shown graph: the top graph or the inside of a group ----------------------
+
+    @property
+    def graph(self) -> Graph:
+        g = self.root
+        for nid in self.path:
+            node = g.nodes.get(nid)
+            gid = nodegroups.group_id_of(node.type_id) if node is not None else None
+            if gid is None or gid not in g.groups:
+                break
+            g = g.groups[gid].graph
+        return g
+
+    @graph.setter
+    def graph(self, value: Graph) -> None:
+        self.root, self.path = value.root, []
+
+    @property
+    def registry(self):
+        """Node types as the shown graph sees them (with its groups, Group Input / Output)."""
+        return self.graph.registry
+
+    def _valid_path(self, path: list[str]) -> list[str]:
+        g, out = self.root, []
+        for nid in path:
+            node = g.nodes.get(nid)
+            gid = nodegroups.group_id_of(node.type_id) if node is not None else None
+            if gid is None or gid not in g.groups:
+                break
+            out.append(nid)
+            g = g.groups[gid].graph
+        return out
+
+    @property
+    def prefix(self) -> str:
+        """Ids of the shown nodes in the flattened graph start with this."""
+        return nodegroups.flat_prefix(self.path)
+
+    def flat_id(self, node_id: str) -> str:
+        return self.prefix + node_id
+
+    def breadcrumbs(self) -> list[str]:
+        """Names from the top graph inwards: the groups entered."""
+        names, g = [], self.root
+        for nid in self.path:
+            node = g.nodes[nid]
+            group = g.groups[nodegroups.group_id_of(node.type_id)]
+            names.append(node.label or group.name)
+            g = group.graph
+        return names
+
+    def set_path(self, path: list[str]) -> None:
+        path = self._valid_path(path)
+        if path == self.path:
+            return
+        self.path = path
+        self._viewer_cycle.clear()
+        self._rebuild()
+        self.apply_results(self.results)
+        self.pathChanged.emit()
+
     def set_graph(self, graph: Graph) -> None:
         self.graph = graph
         self.schemas.clear()  # they describe the previous graph's results
+        self.results = {}
         self.undo_stack.clear()
         self._rebuild()
+        self.pathChanged.emit()
 
     def snapshot(self) -> dict:
-        return copy.deepcopy(self.graph.to_dict())
+        return {"graph": copy.deepcopy(self.root.to_dict()), "path": list(self.path)}
 
     def restore(self, data: dict, affects: bool = True) -> None:
         selected = {i.node.id for i in self.selected_nodes()}
-        self.graph = Graph.from_dict(copy.deepcopy(data), self.registry)
+        old_path = self.path
+        self.root = Graph.from_dict(copy.deepcopy(data["graph"]), self.base_registry)
+        self.path = self._valid_path(data.get("path", []))
         self._rebuild()
+        self.apply_results(self.results)
+        if self.path != old_path:
+            self.pathChanged.emit()
         for nid in selected:
             if nid in self.node_items:
                 self.node_items[nid].setSelected(True)
@@ -396,6 +469,10 @@ class GraphScene(QGraphicsScene):
         data["links"] = [
             l for l in data["links"] if l["from"].split(".")[0] in ids and l["to"].split(".")[0] in ids
         ]
+        used = nodegroups.groups_used(self.root.groups, [n["type"] for n in data["nodes"]])
+        if used:
+            data["groups"] = {gid: self.root.groups[gid].to_dict() for gid in used}
+        data.pop("meta", None)
         return copy.deepcopy(data)
 
     def _paste_data(self, data: dict, offset: QPointF | None = None, at: QPointF | None = None) -> None:
@@ -403,6 +480,7 @@ class GraphScene(QGraphicsScene):
             return
 
         def do():
+            nodegroups.add_groups(self.root, data.get("groups") or {})
             remap = {n["id"]: uuid.uuid4().hex[:12] for n in data["nodes"]}
             xs = [n["position"][0] for n in data["nodes"]]
             ys = [n["position"][1] for n in data["nodes"]]
@@ -415,7 +493,7 @@ class GraphScene(QGraphicsScene):
                 n = copy.deepcopy(n)
                 n["id"] = remap[n["id"]]
                 n["position"] = [n["position"][0] + shift.x(), n["position"][1] + shift.y()]
-                if n["type"] not in self.registry:
+                if n["type"] not in self.registry or nodegroups.inside_itself(self.graph, n["type"]):
                     continue
                 node = self.graph.add_node(
                     n["type"], id=n["id"], position=tuple(n["position"]), values=n.get("values", {})
@@ -556,7 +634,10 @@ class GraphScene(QGraphicsScene):
         except GraphError as exc:
             self.show_message(str(exc))
             return False
-        self._refresh_linked_inputs({in_sock.node_id})
+        if nodegroups.NEW_SOCKET in (out_sock.name, in_sock.name):
+            self._rebuild()  # the group got a new socket: Group Input / Output changed
+        else:
+            self._refresh_linked_inputs({in_sock.node_id})
         return True
 
     def cut_links(self, path: QPainterPath) -> None:
@@ -852,7 +933,8 @@ class GraphScene(QGraphicsScene):
                 s = schemas.capture(value)
                 if s is not None:
                     self.schemas[(nid, name)] = s
-        for key in [k for k in self.schemas if k[0] not in self.graph.nodes]:
+        flat = nodegroups.flatten(self.root).graph
+        for key in [k for k in self.schemas if k[0] not in flat.nodes]:
             del self.schemas[key]
 
     def upstream_layers(self, node_id: str, input_name: str) -> list:
@@ -861,8 +943,11 @@ class GraphScene(QGraphicsScene):
         from ..qgis_nodes import schemas
 
         out = []
+        flat = nodegroups.flatten(self.root)
         for link in self.graph.links_into(node_id, input_name):
-            src = self.graph.nodes.get(link.from_node)
+            # through groups: the node that really makes it
+            src_id, src_socket = flat.source(self.flat_id(link.from_node), link.from_socket)
+            src = flat.graph.nodes.get(src_id)
             if src is None:
                 continue
             layer_type = next((k for k, v in LAYER_INPUTS.items() if v == src.type_id), None)
@@ -871,12 +956,100 @@ class GraphScene(QGraphicsScene):
                 if layer is not None:
                     out.append(layer)
                 continue
-            s = self.schemas.get((link.from_node, link.from_socket))
+            s = self.schemas.get((src_id, src_socket))
             for one in s if isinstance(s, list) else [s]:
                 layer = one.make() if one is not None else None
                 if layer is not None:
                     out.append(layer)
         return out
+
+    # ---- node groups ----------------------------------------------------------------
+
+    def group_selected(self) -> NodeItem | None:
+        """Ctrl+G: pack the selected nodes into a new group node."""
+        ids = [i.node.id for i in self.selected_nodes() if i.node.type_id not in nodegroups.IO_TYPES]
+        if not ids:
+            self.show_message("Select the nodes to group first.")
+            return None
+
+        def do():
+            node = nodegroups.make_group(self.graph, ids)
+            self._rebuild()
+            self.clearSelection()
+            self.node_items[node.id].setSelected(True)
+            return self.node_items[node.id]
+
+        return self._edit("Group", do)
+
+    def ungroup_selected(self) -> None:
+        """Ctrl+Alt+G: put the inner nodes of the selected group nodes back in their place."""
+        ids = [i.node.id for i in self.selected_nodes() if self.is_group_node(i.node.id)]
+        if not ids:
+            self.show_message("Select a group node to ungroup.")
+            return
+
+        def do():
+            new = []
+            for nid in ids:
+                new += nodegroups.ungroup(self.graph, nid)
+            self._rebuild()
+            self.clearSelection()
+            for nid in new:
+                if nid in self.node_items:
+                    self.node_items[nid].setSelected(True)
+
+        self._edit("Ungroup", do)
+
+    def is_group_node(self, node_id: str) -> bool:
+        node = self.graph.nodes.get(node_id)
+        return node is not None and nodegroups.group_id_of(node.type_id) in self.graph.groups
+
+    def enter_group(self, item: NodeItem) -> None:
+        """Show the inside of a group node (double-click or Tab)."""
+        if self.is_group_node(item.node.id):
+            self.set_path([*self.path, item.node.id])
+
+    def exit_group(self, levels: int = 1) -> bool:
+        """Back out of `levels` groups (Ctrl+Tab); False when already at the top."""
+        if not self.path:
+            return False
+        left = self.path[-1]
+        self.set_path(self.path[: max(0, len(self.path) - levels)])
+        if levels == 1 and left in self.node_items:
+            self.clearSelection()
+            self.node_items[left].setSelected(True)
+        return True
+
+    def rename_group(self, item: NodeItem, name: str) -> None:
+        """The group's name: shown on every node of this group."""
+        gid = nodegroups.group_id_of(item.node.type_id)
+        group = self.graph.groups.get(gid) if gid else None
+        name = name.strip()
+        if group is None or not name or name == group.name:
+            return
+
+        def do():
+            group.name = name
+            item.node.label = None  # the group's name is the title
+            self._rebuild()
+
+        self._edit("Rename group", do, affects=False)
+
+    def remove_unused_group_sockets(self) -> None:
+        """Inside a group: drop the group's sockets that nothing inside is linked to."""
+        if self.graph.owner is None:
+            return
+        graph = self.graph
+
+        def do():
+            gone = nodegroups.remove_unused_sockets(graph)
+            self._rebuild()
+            return gone
+
+        gone = self._edit("Remove unused group sockets", do)
+        self.show_message(
+            f"Removed {len(gone)} unused group socket(s)." if gone else "No unused group sockets."
+        )
 
     def edit_style(self, item: NodeItem, kind: str) -> None:
         """Style / Labels node: QGIS's style or labels dialog."""
@@ -926,6 +1099,12 @@ class GraphScene(QGraphicsScene):
             return
         if editor is not None:
             self.edit_style(item, editor)
+            return
+        if self.is_group_node(item.node.id):
+            self.enter_group(item)
+            return
+        if item.node.type_id in nodegroups.IO_TYPES:
+            self.show_message("Link to the empty socket to add a group input or output.")
             return
         from qgis.core import QgsApplication
 
@@ -979,35 +1158,78 @@ class GraphScene(QGraphicsScene):
     # ---- run feedback ------------------------------------------------------------------
 
     def request_run_node(self, node_id: str) -> None:
-        self.runNodeRequested.emit(node_id)
+        """Preview what `node_id` (a shown node) needs; a group node runs its whole inside."""
+        self.runNodeRequested.emit(self.flat_ids(node_id))
+
+    def flat_ids(self, node_id: str) -> list[str]:
+        """The ids a shown node has in the flattened graph (all inner nodes for a group node)."""
+        node = self.graph.nodes.get(node_id)
+        if node is not None and nodegroups.group_id_of(node.type_id) in self.graph.groups:
+            flat = nodegroups.flatten(self.root).graph
+            start = self.flat_id(node_id) + "/"
+            return sorted(n for n in flat.nodes if n.startswith(start))
+        return [self.flat_id(node_id)]
+
+    def item_for(self, flat_id: str) -> NodeItem | None:
+        """The shown node a flattened id belongs to: the node itself, or the group node holding it."""
+        prefix = self.prefix
+        if not flat_id.startswith(prefix):
+            return None
+        return self.node_items.get(flat_id[len(prefix) :].split("/", 1)[0])
+
+    def result_for(self, node_id: str) -> NodeResult | None:
+        """A shown node's result; for a group node, what its inner nodes add up to."""
+        key = self.flat_id(node_id)
+        if key in self.results:
+            return self.results[key]
+        inner = [r for k, r in self.results.items() if k.startswith(key + "/")]
+        if not inner:
+            return None
+        return nodegroups.combined_result(inner)
+
+    def result_arrived(self, flat_id: str, result: NodeResult) -> None:
+        self.results[flat_id] = result
+        item = self.item_for(flat_id)
+        if item is not None:
+            self._show_result(item, self.result_for(item.node.id))
+
+    @staticmethod
+    def _show_result(item: NodeItem, r: NodeResult | None) -> None:
+        if r is None:
+            item.set_status(None)
+            return
+        item.set_status(
+            r.status.value,
+            r.error,
+            r.seconds if r.status in (Status.OK, Status.CACHED) else None,
+            r.sampling_label if r.has_outputs else "",
+        )
 
     def show_message(self, text: str) -> None:
         self.message.emit(text)
 
     def mark_running(self, node_ids: list[str]) -> None:
-        """Show `node_ids` as running (the dock passes only nodes that will really run)."""
-        wanted = set(node_ids)
-        for nid, item in self.node_items.items():
-            if nid in wanted:
+        """Show `node_ids` (flattened ids) as running (the dock passes only nodes that will really run)."""
+        for flat_id in node_ids:
+            item = self.item_for(flat_id)
+            if item is not None:
                 item.set_status("running")
 
     def apply_results(self, results: dict[str, NodeResult], clear_others: bool = False) -> None:
-        """Show run results. `clear_others`: the run covered the whole graph, so
-        nodes it left out (not connected to an output) lose their old status."""
+        """Show run results (by flattened id). `clear_others`: the run covered the whole
+        graph, so nodes it left out (not connected to an output) lose their old status."""
+        if results is not self.results:
+            self.results = dict(results) if clear_others else {**self.results, **results}
         for nid, item in self.node_items.items():
-            r = results.get(nid)
+            r = self.result_for(nid)
             if r is None:
                 if clear_others or item.status == "running":
                     item.set_status(None)
                 continue
-            item.set_status(
-                r.status.value,
-                r.error,
-                r.seconds if r.status in (Status.OK, Status.CACHED) else None,
-                r.sampling_label if r.has_outputs else "",
-            )
+            self._show_result(item, r)
 
     def clear_status(self) -> None:
+        self.results = {}
         for item in self.node_items.values():
             item.set_status(None)
 

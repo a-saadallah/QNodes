@@ -118,7 +118,9 @@ Rules:
 
 ## File formats
 
-- `.qgn`: JSON, `{"format": "qnodes-graph", "version": 1, "nodes": [...], "links": [...]}`.
+- `.qgn`: JSON, `{"format": "qnodes-graph", "version": 1, "nodes": [...], "links": [...]}`,
+  plus `"groups": {id: {name, inputs, outputs, nodes, links}}` when the graph uses node groups
+  (group nodes have type `group:<id>`; older QNodes shows them as missing nodes).
   Also stored inside the QGIS project (`qnodes/graph` entry). Readers refuse newer versions.
 - Node manifests: YAML or JSON, see [node-packs.md](node-packs.md).
 
@@ -150,7 +152,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Every Processing parameter type: QGIS's own parameter panel per node, multi-input
       sockets, data-defined values (stored or linked), layers as extent/CRS, JSON codec for
       QGIS values, main-thread-only algorithms called safely from background runs
-- [ ] Frames / comments, reroute points, node groups UI
+- [x] Node groups UI (Ctrl+G, edit inside, breadcrumbs)
+- [ ] Frames / comments, reroute points
 - [x] Undo/redo, copy/paste, duplicate, mute, collapse, cut links, layer drag & drop
 - [x] Thread-safe runs: each run gets its own copies of project layers; results are
       handed between threads explicitly; runs never overlap (see `qgis_nodes/runtime.py`)
@@ -174,7 +177,9 @@ Both are versioned from day one because other people will write graphs and packs
 
 **Phase 2: vector power**
 - [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)
-- [ ] Node groups (collapse subgraph, exposed inputs), reusable group library
+- [x] Node groups: collapse a subgraph, exposed inputs/outputs, nesting, shared by copies;
+      runs flatten them (`core/nodegroups.py`), so caching and sampling are unchanged
+- [ ] Reusable group library (save a group, use it in other projects)
 - [ ] Export a graph as a Processing algorithm (usable in batch mode, Model Builder, Python)
 - [ ] Python node SDK
 

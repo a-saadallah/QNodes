@@ -36,9 +36,9 @@ try:
 except ImportError:  # Qt 5
     from qgis.PyQt.QtWidgets import QShortcut
 
-from ..core import trust, workspace
+from ..core import nodegroups, trust, workspace
 from ..core.engine import Engine, RunMode, Status
-from ..core.graph import Graph, changed_nodes
+from ..core.graph import Graph, GraphError, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
 from ..qgis_nodes import runtime, styling
 from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
@@ -400,7 +400,7 @@ class QNodesDock(QDockWidget):
         tab.trusted = trusted
         scene.preview_layer = lambda nid, t=tab: self.preview_layer_after(t, nid)
         scene.graphEdited.connect(lambda affects, t=tab: self._edited(t, affects))
-        scene.runNodeRequested.connect(lambda nid, t=tab: self.run(RunMode.PREVIEW, [nid], t))
+        scene.runNodeRequested.connect(lambda ids, t=tab: self.run(RunMode.PREVIEW, list(ids), t))
         scene.message.connect(self._message)
         self.tabs.append(tab)
         self._switching = True
@@ -428,6 +428,7 @@ class QNodesDock(QDockWidget):
         if self.active is not None:
             self.active.view_state = self.view.view_state()
         self.active = tab
+        self.view.root_name = tab.name
         self.view.set_graph_scene(tab.scene)
         if tab.view_state is not None:
             self.view.restore_view_state(tab.view_state)
@@ -472,6 +473,9 @@ class QNodesDock(QDockWidget):
             return
         tab.name = name
         self.graph_bar.set_tab_name(index, name)
+        if tab is self.active:
+            self.view.root_name = name
+            self.view.update_breadcrumbs()
         group = self._preview_group(tab, create=False)
         if group is not None:
             group.setName(name)
@@ -481,7 +485,7 @@ class QNodesDock(QDockWidget):
         if not 0 <= index < len(self.tabs):
             return None
         src = self.tabs[index]
-        graph = Graph.from_dict(json.loads(json.dumps(src.scene.graph.to_dict())), self.registry)
+        graph = Graph.from_dict(json.loads(json.dumps(src.scene.root.to_dict())), self.registry)
         tab = self._add_tab(
             workspace.unique_name(f"{src.name} copy", self._names()), graph, trusted=src.trusted
         )
@@ -494,7 +498,7 @@ class QNodesDock(QDockWidget):
         tab = self.tabs[index]
         if (
             confirm
-            and tab.scene.graph.nodes
+            and tab.scene.root.nodes
             and QMessageBox.question(
                 self, "Delete graph", f"Delete the graph “{tab.name}”? This cannot be undone."
             )
@@ -549,7 +553,7 @@ class QNodesDock(QDockWidget):
             return
         if not path.lower().endswith(".qgn"):
             path += ".qgn"
-        data = tab.scene.graph.to_dict()
+        data = tab.scene.root.to_dict()
         data["meta"] = {**data.get("meta", {}), "name": tab.name}
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
@@ -657,7 +661,12 @@ class QNodesDock(QDockWidget):
                     )
                 running.cancel()
             return
-        graph = tab.scene.graph
+        try:
+            graph = self._flat(tab)  # groups expanded: what really runs
+        except GraphError as exc:
+            self._set_state("error", f"Cannot run: {exc}")
+            self._start_next()
+            return
         scope_all = targets is None
         if scope_all:
             targets = graph.output_nodes()
@@ -671,7 +680,7 @@ class QNodesDock(QDockWidget):
             self._start_next()
             return
         order = graph.topological_order(targets)
-        if not self._trust_run(tab, order, mode):
+        if not self._trust_run(tab, graph, order, mode):
             self._start_next()
             return
         self.engine.config = tool_config()
@@ -689,7 +698,7 @@ class QNodesDock(QDockWidget):
         task.scope_all = scope_all
         task.tab = tab
         self.task = task
-        tab.scene.mark_running(self._likely_to_run(tab, order))
+        tab.scene.mark_running(self._likely_to_run(tab, graph, order))
         task.log.connect(self._log)
         # Bound slots on the dock: Qt queues these worker-thread signals to the main thread.
         task.progressChanged.connect(self._progress)
@@ -718,8 +727,15 @@ class QNodesDock(QDockWidget):
             return []
         return [str(v) for v in value] if isinstance(value, list) else []
 
+    def _flat(self, tab: GraphTab) -> Graph:
+        """The tab's graph as it runs: group nodes expanded into their inner nodes."""
+        return nodegroups.flatten(tab.scene.root).graph
+
     def _remember_trust(self, tab: GraphTab) -> None:
-        graph = tab.scene.graph
+        try:
+            graph = self._flat(tab)
+        except GraphError:
+            return
         found = trust.risks(graph, self.registry)
         if not found:
             return
@@ -730,10 +746,11 @@ class QNodesDock(QDockWidget):
 
     def _risk_lines(self, tab: GraphTab, found: list[trust.Risk]) -> list[str]:
         manifests = getattr(self.registry, "manifests", {}) or {}
+        graph = self._flat(tab)
         lines = []
         for r in found:
             line = f"{r.node_name}: {r.what}"
-            node = tab.scene.graph.nodes.get(r.node_id)
+            node = graph.nodes.get(r.node_id)
             manifest = manifests.get(node.type_id) if node is not None else None
             if manifest is not None:
                 from ..core.manifest import ManifestError, resolve_executable
@@ -763,9 +780,8 @@ class QNodesDock(QDockWidget):
         box.exec()
         return box.clickedButton() is run
 
-    def _trust_run(self, tab: GraphTab, order: list[str], mode: RunMode) -> bool:
-        """True when the run may go ahead (asks the user when needed)."""
-        graph = tab.scene.graph
+    def _trust_run(self, tab: GraphTab, graph: Graph, order: list[str], mode: RunMode) -> bool:
+        """True when the run may go ahead (asks the user when needed). `graph`: flattened."""
         found = trust.risks(graph, self.registry, order)
         if not found or tab.trusted:
             return True
@@ -812,7 +828,7 @@ class QNodesDock(QDockWidget):
         task = self.sender()
         if task is not self.task or task.tab not in self.tabs:
             return task, None
-        return task, task.tab.scene.node_items.get(node_id)
+        return task, task.tab.scene.item_for(node_id)
 
     @pyqtSlot(str, int, int)
     def _node_started(self, node_id: str, index: int, total: int) -> None:
@@ -831,15 +847,10 @@ class QNodesDock(QDockWidget):
     @pyqtSlot(str, object)
     def _node_done(self, node_id: str, result) -> None:
         """Show each node's result as soon as it has one, not only at the end of the run."""
-        _, item = self._task_item(node_id)
+        task, item = self._task_item(node_id)
         if item is None or result.status == Status.CANCELED:
             return
-        item.set_status(
-            result.status.value,
-            result.error,
-            result.seconds if result.has_outputs else None,
-            result.sampling_label if result.has_outputs else "",
-        )
+        task.tab.scene.result_arrived(node_id, result)
 
     def _start_next(self) -> None:
         while self._queue and self.task is None:
@@ -859,21 +870,21 @@ class QNodesDock(QDockWidget):
         if task.sampling.cache_key() != self.sampling().cache_key():
             return True
         needed = set(task.graph.topological_order(task.targets))
-        return bool(needed & changed_nodes(task.graph, tab.scene.graph))
+        return bool(needed & changed_nodes(task.graph, self._flat(tab)))
 
-    def _likely_to_run(self, tab: GraphTab, order: list[str]) -> list[str]:
+    def _likely_to_run(self, tab: GraphTab, graph: Graph, order: list[str]) -> list[str]:
         """Nodes to show as running: those edited since the last run or without a result.
-        The others will come from the cache, so they keep their status."""
+        The others will come from the cache, so they keep their status. Flattened ids."""
         if tab.last_run is None:
             return order
-        dirty = changed_nodes(tab.last_run, tab.scene.graph)
-        items = tab.scene.node_items
+        dirty = changed_nodes(tab.last_run, graph)
+        known = tab.scene.results
         return [
             nid
             for nid in order
             if nid in dirty
             or nid not in tab.last_run.nodes
-            or (nid in items and items[nid].status not in ("ok", "cached"))
+            or (nid not in known or known[nid].status not in (Status.OK, Status.CACHED))
         ]
 
     def cancel(self) -> None:
@@ -1041,8 +1052,8 @@ class QNodesDock(QDockWidget):
         """The preview layer of a Viewer fed by `node_id` through Style/Labels nodes only:
         the same data as the node's output, as much of it as the preview shows."""
         project = QgsProject.instance()
-        graph = tab.scene.graph
-        todo, seen = [node_id], set()
+        graph = self._flat(tab)
+        todo, seen = [tab.scene.flat_id(node_id)], set()
         while todo:
             nid = todo.pop()
             if nid in seen:
@@ -1071,7 +1082,7 @@ class QNodesDock(QDockWidget):
 
     def _drop_stale_viewers(self) -> None:
         """Remove the preview layers of viewers that were deleted or disconnected."""
-        live = {(t.id, nid) for t in self.tabs for nid in t.scene.graph.output_nodes()}
+        live = {(t.id, nid) for t in self.tabs for nid in self._flat(t).output_nodes()}
         for key in [k for k in self.viewer_layers if k not in live]:
             self._remove_preview(key)
 
@@ -1094,7 +1105,7 @@ class QNodesDock(QDockWidget):
     # =========================================================================
 
     def workspace_data(self) -> dict:
-        entries = [{"id": t.id, "name": t.name, "graph": t.scene.graph.to_dict()} for t in self.tabs]
+        entries = [{"id": t.id, "name": t.name, "graph": t.scene.root.to_dict()} for t in self.tabs]
         return workspace.pack(entries, self.tabs.index(self.active) if self.active in self.tabs else 0)
 
     def write_to_project(self, *_):
