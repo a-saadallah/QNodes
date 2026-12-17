@@ -28,7 +28,7 @@ Ctrl + right-drag               cut links
 Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
 Ctrl+G · Ctrl+Alt+G             group selected · ungroup
-Double-click group / Tab        edit group (Ctrl+Tab: back out)
+Double-click group / Tab · U    edit group · back out (up)
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
 Esc                             stop the running graph
@@ -102,7 +102,7 @@ class GraphView(QGraphicsView):
         for i, name in enumerate(names[:-1], start=1):
             parts.append(f'<a href="{i}" style="color:#8ab4ff;">{html.escape(name)}</a>')
         parts.append(f"<b>{html.escape(names[-1])}</b>")
-        hint = ' <span style="color:#9a9a9a;">· Ctrl+Tab: back</span>'
+        hint = ' <span style="color:#9a9a9a;">· U: back out</span>'
         self.crumbs.setText(" › ".join(parts) + hint)
         self.crumbs.adjustSize()
         self.crumbs.show()
@@ -303,7 +303,7 @@ class GraphView(QGraphicsView):
             menu.addAction("Delete\tX", self.gscene.delete_selected)
         menu.addAction("Paste\tCtrl+V", lambda: self.gscene.paste(scene_pos))
         if self.gscene.path:
-            menu.addAction("Back out of group\tCtrl+Tab", self.gscene.exit_group)
+            menu.addAction("Back out of group\tU", self.gscene.exit_group)
         menu.addSeparator()
         menu.addAction("Frame all\tHome", self.frame)
         menu.addAction("Help\tF1", open_help)
@@ -321,8 +321,11 @@ class GraphView(QGraphicsView):
         s = self.gscene
         alt = bool(mods & Qt.KeyboardModifier.AltModifier)
         picked = s.selected_nodes()
-        if key == Qt.Key.Key_Tab and ctrl:
-            s.exit_group()
+        if key == Qt.Key.Key_U and not ctrl and not alt:
+            s.exit_group()  # up: out of the group (like Houdini)
+        elif key == Qt.Key.Key_Tab and ctrl:
+            super().keyPressEvent(event)  # Ctrl+Tab belongs to QGIS
+            return
         elif key == Qt.Key.Key_Tab and len(picked) == 1 and s.is_group_node(picked[0].node.id):
             s.enter_group(picked[0])
         elif (key == Qt.Key.Key_A and shift and not ctrl) or key == Qt.Key.Key_Tab:

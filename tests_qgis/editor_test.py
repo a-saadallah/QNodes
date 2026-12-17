@@ -831,7 +831,9 @@ gs.set_value("cen", "ALL_PARTS", True)
 assert gs.path == [gnode.id]
 gs.undo_stack.undo()  # undo stays inside the group
 assert gs.path == [gnode.id] and not gs.graph.nodes["cen"].values.get("ALL_PARTS")
-key(Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)  # back out
+key(Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)  # Ctrl+Tab is left to QGIS
+assert gs.path == [gnode.id]
+key(Qt.Key.Key_U)  # back out
 assert gs.path == [] and not view.crumbs.isVisible()
 gitem = gs.node_items[gnode.id]
 assert [s.name for s in gitem.node_type.inputs] == [group.inputs[0].name, "distance"]

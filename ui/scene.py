@@ -1018,7 +1018,7 @@ class GraphScene(QGraphicsScene):
             self.set_path([*self.path, item.node.id])
 
     def exit_group(self, levels: int = 1) -> bool:
-        """Back out of `levels` groups (Ctrl+Tab); False when already at the top."""
+        """Back out of `levels` groups (U); False when already at the top."""
         if not self.path:
             return False
         left = self.path[-1]
