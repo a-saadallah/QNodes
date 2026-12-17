@@ -16,7 +16,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from .nodegroups import Group, add_groups, groups_used, socket_from_dict
 from .sockets import SocketDef
@@ -178,6 +178,7 @@ class Library:
                 os.replace(path, renamed)
                 path = renamed
         self._cache = None
+        changed()
         return path
 
 
@@ -192,9 +193,32 @@ def add_to_graph(root, entry: Entry) -> str:
 _library = Library()
 
 
+_listeners: list[Callable[[], None]] = []
+
+
 def set_library(library: Library) -> None:
     global _library
     _library = library
+    changed()
+
+
+def add_listener(fn: Callable[[], None]) -> None:
+    """`fn()` is called when the library changes (a group saved, other folders)."""
+    if fn not in _listeners:
+        _listeners.append(fn)
+
+
+def remove_listener(fn: Callable[[], None]) -> None:
+    if fn in _listeners:
+        _listeners.remove(fn)
+
+
+def changed() -> None:
+    for fn in list(_listeners):
+        try:
+            fn()
+        except Exception:  # a listener must never break saving
+            pass
 
 
 def current() -> Library:

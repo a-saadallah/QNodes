@@ -26,6 +26,7 @@ class QNodes:
         self.translator = None
         self.help_action = None
         self.settings_action = None
+        self.provider = None
 
         locale = (QgsSettings().value("locale/userLocale", QLocale().name()) or "")[0:2]
         locale_path = os.path.join(self.plugin_dir, "i18n", f"{locale}.qm")
@@ -63,8 +64,36 @@ class QNodes:
         )
         self.settings_action.triggered.connect(self.show_settings)
         self.iface.addPluginToMenu(MENU, self.settings_action)
+        self._add_provider()
+
+    def _add_provider(self) -> None:
+        """Node groups of the group library as tools in Processing Toolbox › QNodes."""
+        from .core import grouplib
+        from .qgis_nodes import group_library
+        from .qgis_nodes.processing_provider import QNodesProvider
+
+        group_library.configure()
+        self.provider = QNodesProvider(self.get_registry)
+        if QgsApplication.processingRegistry().addProvider(self.provider):
+            grouplib.add_listener(self.provider.refreshAlgorithms)
+        else:
+            self.provider = None
+
+    def get_registry(self):
+        """The node types, built on first use (main thread; Processing must be loaded)."""
+        if self.registry is None:
+            from .qgis_nodes import build_registry
+
+            self.registry = build_registry()
+        return self.registry
 
     def unload(self) -> None:
+        if self.provider is not None:
+            from .core import grouplib
+
+            grouplib.remove_listener(self.provider.refreshAlgorithms)
+            QgsApplication.processingRegistry().removeProvider(self.provider)
+            self.provider = None
         if self.dock is not None:
             self.dock.shutdown()
             project = QgsProject.instance()
@@ -91,11 +120,9 @@ class QNodes:
         if self.dock is not None:
             return
         # Imported here so QGIS starts fast and Processing is fully loaded first.
-        from .qgis_nodes import build_registry
         from .ui.dock import QNodesDock
 
-        self.registry = build_registry()
-        self.dock = QNodesDock(self.iface, self.registry, self.iface.mainWindow())
+        self.dock = QNodesDock(self.iface, self.get_registry(), self.iface.mainWindow())
         self.iface.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock)
         self.dock.visibilityChanged.connect(self.action.setChecked)
         project = QgsProject.instance()

@@ -31,6 +31,7 @@ qnodes/            (repository root = plugin folder)
     builtin_nodes.py
   qgis_nodes/      node providers that need QGIS
     processing_nodes.py   every Processing algorithm -> node type
+    processing_provider.py   library groups -> Processing algorithms (provider "qnodes")
     io_nodes.py           layer inputs (sampling happens here), viewer, export
     io_adapter.py         layers <-> files for external tools
   ui/              dock, editor canvas, background task
@@ -181,7 +182,8 @@ Both are versioned from day one because other people will write graphs and packs
       runs flatten them (`core/nodegroups.py`), so caching and sampling are unchanged
 - [x] Group library: save a group (`.qngroup`), offered in every project; own and team folder
       (`core/grouplib.py`); renaming group sockets; removing unused groups
-- [ ] Export a graph as a Processing algorithm (usable in batch mode, Model Builder, Python)
+- [x] Groups of the library as Processing algorithms (Processing Toolbox › QNodes; batch mode,
+      Model Builder, Python), `qgis_nodes/processing_provider.py`. A whole graph: group it, save it
 - [ ] Python node SDK
 
 **Phase 3: external tools**

@@ -53,6 +53,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Action | How |
 |---|---|
 | Node groups | Select nodes and press **Ctrl+G**: one group node with the links as inputs and outputs. Double-click (or Tab) to edit inside, **U** to back out; link to the dashed socket of Group Input/Output to add a socket; copies share the group; **Ctrl+Alt+G** ungroups. Right-click › *Save to library…* offers a group in every project (your own library, or a team folder set in Settings) |
+| Groups as Processing tools | Every library group is also a tool in *Processing Toolbox › QNodes*: inputs become parameters, outputs become outputs. Use it in batch mode, Model Builder or Python (`processing.run("qnodes:<group_name>", {...})`) |
 | Several graphs | Tabs above the editor: **+** adds one, double-click renames, drag to reorder, right-click or *Graphs* to duplicate, delete, import or export (`.qgn`). All graphs are saved in the QGIS project |
 | Run | **Run preview** (**Ctrl+Enter**) · **Run full** (**Ctrl+Shift+Enter**) · **Live** re-runs after every change · **Stop** (**Esc**): safe at any moment, finished nodes are kept, exports never leave half-written files, external tools end with their child processes. Graphs from projects or files ask once before running external tools, writing files, using databases or the internet |
 | Add a node | **Shift+A**, **Tab**, double-click the canvas, or **Add node**: type to search or browse the groups (Vector, Raster, Style, …) |

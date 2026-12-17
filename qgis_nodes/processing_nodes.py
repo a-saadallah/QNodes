@@ -477,7 +477,8 @@ def register(registry: NodeRegistry) -> tuple[int, int]:
         in_toolbox = not _alg_flag(alg, "HideFromToolbox")
         in_modeler = not _alg_flag(alg, "HideFromModeler")
         hidden = not (in_toolbox or in_modeler) or (_alg_flag(alg, "Deprecated") and not in_toolbox)
-        if alg.id() in SKIP_ALGORITHMS or hidden:
+        own = alg.provider() is not None and alg.provider().id() == "qnodes"  # our groups as tools
+        if alg.id() in SKIP_ALGORITHMS or hidden or own:
             skipped += 1
             continue
         try:
