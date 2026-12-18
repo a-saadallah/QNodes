@@ -173,7 +173,9 @@ def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
         kind = spec.get("type", "")
         if kind and kind not in ("file", "folder"):
             raise ManifestError(f"setting '{name}': type must be 'file' or 'folder'")
-        out[str(name)] = {k: str(v) for k, v in spec.items() if k in ("label", "type", "description", "find")}
+        out[str(name)] = {
+            k: str(v) for k, v in spec.items() if k in ("label", "type", "description", "find", "download")
+        }
     return out
 
 
@@ -360,7 +362,21 @@ def _find_program(manifest: ToolManifest, template: str, folder: str) -> str:
             return os.path.join(root, hit[0])
         if root.count(os.sep) - base_depth >= FIND_DEPTH - 1:
             dirs[:] = []
-    raise ManifestError(f"no {names[0]} program in {folder} (or the folders inside it)")
+    message = f"no {names[0]} program in {folder} (or the folders inside it)"
+    for root, dirs, files in os.walk(folder):
+        if "Cargo.toml" in files or "setup.py" in files or "CMakeLists.txt" in files:
+            message += ": this is source code, not the ready-to-run program"
+            break
+        if root.count(os.sep) - base_depth >= 1:
+            dirs[:] = []
+    downloads = [
+        manifest.settings[m.group(1)]["download"]
+        for m in _CONFIG_RE.finditer(template)
+        if manifest.settings.get(m.group(1), {}).get("download")
+    ]
+    if downloads:
+        message += f". Download it from {downloads[0]}"
+    raise ManifestError(message)
 
 
 def build_command(

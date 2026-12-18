@@ -299,6 +299,14 @@ def test_setting_may_be_the_unzipped_folder(tmp_path):
     deep.mkdir(parents=True)
     (deep / exe.name).write_text("")
     assert not tool_status(m, {"wbt": str(tmp_path / "a")})[0]  # only three folders deep
+    source = tmp_path / "whitebox-tools-2.4.0" / "whitebox-tools-2.4.0"  # GitHub's "Source code" zip
+    source.mkdir(parents=True)
+    (source / "Cargo.toml").write_text("")
+    m.settings["wbt"]["download"] = "https://example.org/get"
+    ok, msg = tool_status(m, {"wbt": str(source.parent)})
+    assert (
+        not ok and "this is source code" in msg and msg.endswith("Download it from https://example.org/get")
+    )
 
 
 def test_whitebox_pack_setting_is_a_folder():

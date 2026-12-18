@@ -234,8 +234,10 @@ def make_pack(exe: str) -> dict:
                     "label": "WhiteboxTools folder",
                     "type": "folder",
                     "find": "whitebox_tools",
-                    "description": "The folder you unzipped the WhiteboxTools download (whiteboxgeo.com, free) into; "
-                    "QNodes finds whitebox_tools.exe inside it.",
+                    "download": "https://www.whiteboxgeo.com/download-whiteboxtools/",
+                    "description": "The folder you unzipped the WhiteboxTools download into "
+                    "(whiteboxgeo.com › Download, free: WhiteboxTools_win_amd64.zip on Windows; not the "
+                    "'Source code' zip from GitHub). QNodes finds whitebox_tools.exe inside it.",
                 }
             },
             "progress_regex": "(\\d+)%",
