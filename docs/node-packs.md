@@ -42,7 +42,9 @@ version: 1                           # bump when behaviour changes (clears cache
   `{config.NAME}` is read from QGIS settings (`qnodes/tools/NAME`); users set it in the QNodes
   settings dialog (toolbar › ⚙ Settings). A bare program name is looked up on `PATH`.
 - `settings` (optional): how the dialog shows each `{config.NAME}` the pack uses:
-  `{NAME: {label, type: file|folder, description}}`. Without it, a placeholder followed by a
+  `{NAME: {label, type: file|folder, description, find}}`. With `find: program_name` the user
+  may choose a folder (e.g. the unzipped download): QNodes looks for `program_name` (or
+  `program_name.exe`) up to three folders deep inside it. A `.zip` file gets "unzip it first". Without it, a placeholder followed by a
   path separator (`{config.snap_home}/bin/gpt`) is shown as a folder, anything else as a program.
 - `inputs` / `outputs`: name → `{type, default, label, optional, format, min, max, choices}`.
   Types: `vector raster pointcloud mesh number integer bool string field crs extent file any`.

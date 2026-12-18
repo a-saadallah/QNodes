@@ -173,7 +173,7 @@ def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
         kind = spec.get("type", "")
         if kind and kind not in ("file", "folder"):
             raise ManifestError(f"setting '{name}': type must be 'file' or 'folder'")
-        out[str(name)] = {k: str(v) for k, v in spec.items() if k in ("label", "type", "description")}
+        out[str(name)] = {k: str(v) for k, v in spec.items() if k in ("label", "type", "description", "find")}
     return out
 
 
@@ -324,12 +324,43 @@ def resolve_executable(manifest: ToolManifest, config: dict[str, Any], platform:
     if template is None:
         raise ManifestError(f"{manifest.label} is not available on {platform}")
     exe = template.format(config=_Config(**config))
+    if exe.lower().endswith(".zip"):
+        raise ManifestError(f"{exe} is the downloaded zip file: unzip it, then choose the unzipped folder")
+    if os.path.isdir(exe):
+        return _find_program(manifest, template, exe)
     if os.sep not in exe and "/" not in exe:
         found = shutil.which(exe)
         if found is None:
             raise ManifestError(f"'{exe}' was not found on PATH")
         return found
     return exe
+
+
+FIND_DEPTH = 3  # how deep to look for the program inside a chosen folder
+
+
+def _find_program(manifest: ToolManifest, template: str, folder: str) -> str:
+    """A setting may name a folder (e.g. the unzipped download) when its `settings:` entry says
+    which program to look for (`find: whitebox_tools`), up to three folders deep."""
+    names = [
+        manifest.settings.get(m.group(1), {}).get("find", "")
+        for m in _CONFIG_RE.finditer(template)
+        if m.group(1) in manifest.settings
+    ]
+    names = [n for n in names if n]
+    if not names:
+        return folder  # a folder on purpose (e.g. a tool home); the caller reports what is missing
+    wanted = {f for n in names for f in (n, n + ".exe")}
+    folder = os.path.normpath(folder)
+    base_depth = folder.count(os.sep)
+    for root, dirs, files in os.walk(folder):
+        dirs.sort()
+        hit = sorted(wanted & set(files))
+        if hit:
+            return os.path.join(root, hit[0])
+        if root.count(os.sep) - base_depth >= FIND_DEPTH - 1:
+            dirs[:] = []
+    raise ManifestError(f"no {names[0]} program in {folder} (or the folders inside it)")
 
 
 def build_command(

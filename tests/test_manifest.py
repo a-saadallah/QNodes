@@ -262,3 +262,46 @@ def test_whitebox_pack():
     assert args[1:] == ["--run=FillDepressions", "-v", "--dem=a.tif", "--output=b.tif", "--fix_flats"]
     area = next(m for m in manifests if m.id == "whitebox.polygon_area")
     assert area.outputs[0].meta["copy_of"] == "input"
+
+
+def test_setting_may_be_the_unzipped_folder(tmp_path):
+    """A setting with `find:` takes the folder of a download: the program is found inside it."""
+    from qnodes.core.manifest import resolve_executable, tool_status
+
+    m = parse_manifest(
+        {
+            **BASE,
+            "executable": "{config.wbt}",
+            "settings": {
+                "wbt": {"label": "WhiteboxTools folder", "type": "folder", "find": "whitebox_tools"}
+            },
+        }
+    )
+    unzipped = tmp_path / "WhiteboxTools_win_amd64"
+    (unzipped / "WBT" / "img").mkdir(parents=True)
+    exe = unzipped / "WBT" / ("whitebox_tools.exe" if sys.platform.startswith("win") else "whitebox_tools")
+    exe.write_text("")
+    for chosen in (
+        tmp_path,
+        unzipped,
+        unzipped / "WBT",
+        exe,
+    ):  # the download folder, unzipped, WBT, the program
+        assert resolve_executable(m, {"wbt": str(chosen)}) == str(exe), chosen
+        assert tool_status(m, {"wbt": str(chosen)}) == (True, str(exe))
+    ok, msg = tool_status(m, {"wbt": str(tmp_path / "WhiteboxTools_win_amd64.zip")})
+    assert not ok and "unzip it" in msg
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    ok, msg = tool_status(m, {"wbt": str(empty)})
+    assert not ok and "no whitebox_tools program in" in msg
+    deep = tmp_path / "a" / "b" / "c" / "d"
+    deep.mkdir(parents=True)
+    (deep / exe.name).write_text("")
+    assert not tool_status(m, {"wbt": str(tmp_path / "a")})[0]  # only three folders deep
+
+
+def test_whitebox_pack_setting_is_a_folder():
+    manifests, _ = discover_manifests(ROOT / "nodepacks" / "whitebox")
+    spec = manifests[0].settings["whitebox_tools"]
+    assert spec["type"] == "folder" and spec["find"] == "whitebox_tools"

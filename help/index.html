@@ -779,8 +779,10 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 tools: fill or breach depressions, flow direction and accumulation, watersheds, stream networks, slope and curvature, LiDAR gridding
 and classification, filters, and more. Find them in <b>Add node › WhiteboxTools</b> (or search, e.g. "flow accumulation").</p>
 <ul>
-  <li><b>Set up once</b>: download WhiteboxTools from <code>whiteboxgeo.com</code> (free), unzip it anywhere, then in <b>⚙ Settings</b>
-    choose <i>WhiteboxTools program</i>: <code>whitebox_tools.exe</code> on Windows, <code>whitebox_tools</code> on Linux and macOS.</li>
+  <li><b>Set up once</b>: download WhiteboxTools from <code>whiteboxgeo.com</code> (free; it comes as a zip file). <b>Unzip it</b> anywhere
+    (right-click › <i>Extract All…</i> on Windows), then in <b>⚙ Settings</b> choose that folder as <i>WhiteboxTools folder</i>.
+    QNodes finds the program inside it (<code>…/WBT/whitebox_tools.exe</code>); <span style="color:#5fbf5f">✓ found</span> confirms it.
+    Choosing the zip file itself tells you to unzip it first.</li>
   <li>Hover an input on a node for WhiteboxTools' own description of it. Ticked options are passed to the tool, empty ones are left out.</li>
   <li>Layers go to WhiteboxTools as GeoTIFF, shapefile or LAS/LAZ (converted when needed) and its results come back as layers.
     Previews run on the sampled data, like other nodes.</li>

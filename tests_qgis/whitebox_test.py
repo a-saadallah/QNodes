@@ -54,7 +54,10 @@ from qnodes.qgis_nodes import build_registry
 from qnodes.ui import dock as dock_module
 from qnodes.ui.dock import QNodesDock
 
-dock_module.tool_config = lambda: {"whitebox_tools": EXE}  # runs read the tool paths here, not from settings
+# As a user sets it: the unzipped download folder (QNodes finds the program inside). Runs read
+# the tool paths here, not from QGIS settings.
+UNZIPPED = os.path.dirname(os.path.dirname(EXE))
+dock_module.tool_config = lambda: {"whitebox_tools": UNZIPPED}
 
 TMP = Path(tempfile.mkdtemp(prefix="qnodes_wbt_"))
 

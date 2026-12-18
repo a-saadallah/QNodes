@@ -231,10 +231,11 @@ def make_pack(exe: str) -> dict:
             "executable": f"{{config.{CONFIG}}}",
             "settings": {
                 CONFIG: {
-                    "label": "WhiteboxTools program",
-                    "type": "file",
-                    "description": "whitebox_tools.exe (Windows) or whitebox_tools, from the WhiteboxTools download "
-                    "(whiteboxgeo.com, free), unzipped anywhere.",
+                    "label": "WhiteboxTools folder",
+                    "type": "folder",
+                    "find": "whitebox_tools",
+                    "description": "The folder you unzipped the WhiteboxTools download (whiteboxgeo.com, free) into; "
+                    "QNodes finds whitebox_tools.exe inside it.",
                 }
             },
             "progress_regex": "(\\d+)%",
