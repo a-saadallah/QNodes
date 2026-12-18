@@ -31,6 +31,9 @@ NEW_SOCKET = "__new__"  # the empty "+" socket of Group Input / Group Output
 CATEGORY = "Group"
 LIBRARY_CATEGORY = "Group / Library"
 IO_TYPES = (GROUP_INPUT, GROUP_OUTPUT)
+# A reroute point: a dot on a link to route it. Never runs: runs link around it (see flatten).
+REROUTE = "qnodes.reroute"
+REROUTE_IN, REROUTE_OUT = "input", "output"
 
 # Socket hints that still make sense on a group node (others refer to sibling sockets).
 _KEPT_META = {
@@ -52,6 +55,42 @@ _SIBLING_WIDGETS = {"field", "field_name", "band"}  # need the node's own layer 
 
 def _no_compute(ctx: NodeContext, inputs: dict[str, Any]) -> dict[str, Any]:
     raise RuntimeError("group nodes are expanded before a run")  # see flatten()
+
+
+def reroute_type() -> NodeType:
+    return NodeType(
+        REROUTE,
+        "Reroute",
+        "Layout",
+        [SocketDef(REROUTE_IN, SocketType.ANY, label="In")],
+        [SocketDef(REROUTE_OUT, SocketType.ANY, label="Out")],
+        _no_compute,
+        description="A point on a link, to route it neatly. Passes on what arrives; never runs.",
+    )
+
+
+def reroute_source(graph, node_id: str, socket: str) -> tuple[str, str] | None:
+    """Through reroute points: the node output that really feeds (node_id, socket) of `graph`,
+    or None for a reroute with nothing linked into it."""
+    seen = set()
+    while node_id in graph.nodes and graph.nodes[node_id].type_id == REROUTE and node_id not in seen:
+        seen.add(node_id)
+        links = graph.links_into(node_id, REROUTE_IN)
+        if not links:
+            return None
+        node_id, socket = links[0].from_node, links[0].from_socket
+    return None if node_id in seen else (node_id, socket)
+
+
+def reroute_def(graph, node_id: str) -> SocketDef | None:
+    """What a reroute passes on: the output it is fed from, or None (nothing linked, unknown)."""
+    src = reroute_source(graph, node_id, REROUTE_OUT)
+    if src is None or src[0] not in graph.nodes:
+        return None
+    try:
+        return graph.registry.get(graph.nodes[src[0]].type_id).output(src[1])
+    except KeyError:
+        return None
 
 
 def interface_socket(name: str, sdef: SocketDef, default: Any = None) -> SocketDef:
@@ -223,6 +262,8 @@ class GroupRegistry:
             return self.group_type(group)
         if type_id in IO_TYPES and self.owner is not None:
             return self._io_type(type_id)
+        if type_id == REROUTE:
+            return reroute_type()
         return self.base.get(type_id)
 
     def __contains__(self, type_id: str) -> bool:
@@ -236,11 +277,14 @@ class GroupRegistry:
             return gid in self.groups
         if type_id in IO_TYPES:
             return self.owner is not None
+        if type_id == REROUTE:
+            return True
         return type_id in self.base
 
     def __iter__(self):
         """Every node type the add-node search may offer here (groups, not the I/O nodes)."""
         yield from self.base
+        yield reroute_type()
         for group in self.groups.values():
             if group is not self.owner and not contains_group(self.groups, group.id, self.owner):
                 yield self.group_type(group)
@@ -248,7 +292,7 @@ class GroupRegistry:
             yield self.library_type(entry)
 
     def __len__(self) -> int:
-        return len(self.base) + len(self.groups)
+        return len(self.base) + len(self.groups) + 1
 
     def register(self, node_type: NodeType, replace: bool = False) -> None:
         self.base.register(node_type, replace)
@@ -550,10 +594,15 @@ def flatten(root) -> Flat:
         """Add `graph`'s nodes under `prefix`; returns what its Group Output receives."""
         done: dict[str, dict[str, Any]] = {}  # group node id -> its outputs
 
-        def source(node_id: str, socket: str) -> Any:
+        def source(node_id: str, socket: str, seen: frozenset = frozenset()) -> Any:
             node = graph.nodes[node_id]
             if node.type_id == GROUP_INPUT:
                 return inputs.get(socket)
+            if node.type_id == REROUTE:  # what feeds the reroute
+                links = graph.links_into(node_id, REROUTE_IN)
+                if not links or node_id in seen or links[0].from_node not in graph.nodes:
+                    return None
+                return source(links[0].from_node, links[0].from_socket, seen | {node_id})
             gid = group_id_of(node.type_id)
             if gid is not None and gid in graph.groups:
                 if node_id not in done:
@@ -585,6 +634,11 @@ def flatten(root) -> Flat:
             return out
 
         for node in graph.nodes.values():
+            if node.type_id == REROUTE:
+                value = source(node.id, REROUTE_OUT)
+                if isinstance(value, tuple):
+                    alias[(prefix + node.id, REROUTE_OUT)] = value
+                continue
             if node.type_id in IO_TYPES:
                 if node.type_id == GROUP_INPUT:
                     for name, value in inputs.items():
@@ -614,8 +668,8 @@ def flatten(root) -> Flat:
             if target.type_id == GROUP_OUTPUT:
                 out[link.to_socket] = source(link.from_node, link.from_socket)
                 continue
-            if target.type_id == GROUP_INPUT or group_id_of(target.type_id) in graph.groups:
-                continue  # group nodes take their inputs in instance()
+            if target.type_id in (GROUP_INPUT, REROUTE) or group_id_of(target.type_id) in graph.groups:
+                continue  # group nodes take their inputs in instance(), reroutes in source()
             value = source(link.from_node, link.from_socket)
             if isinstance(value, tuple):
                 flat.links.append(Link(value[0], value[1], prefix + link.to_node, link.to_socket))
@@ -652,6 +706,7 @@ __all__ = [
     "GROUP_INPUT",
     "GROUP_OUTPUT",
     "NEW_SOCKET",
+    "REROUTE",
     "Group",
     "GroupRegistry",
     "Flat",

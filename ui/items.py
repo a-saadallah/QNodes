@@ -6,6 +6,7 @@ through the GraphScene, which keeps the model, the items and undo in step.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from qgis.PyQt.QtCore import QLineF, QPointF, QRectF, Qt, QTimer
@@ -196,6 +197,14 @@ class LinkItem(QGraphicsPathItem):
             pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen)
         painter.drawPath(self.path())
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        """Double-click a link: a reroute point there."""
+        if self.link is not None and self.scene() is not None:
+            self.scene().add_reroute(self.link, event.scenePos())
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 # =============================================================================
@@ -959,3 +968,81 @@ class NodeItem(QGraphicsItem):
 
             QTimer.singleShot(0, drop)
         self.update()
+
+
+# =============================================================================
+# Reroute points
+# =============================================================================
+
+REROUTE_SIZE = (44.0, 16.0)  # wide enough to grab between its two sockets
+
+
+class RerouteItem(NodeItem):
+    """A reroute point: a small pill on a link, input on the left, output on the right, in the
+    colour of what passes through. Drag the middle to move it; drag a socket to link."""
+
+    def __init__(self, node: Node, node_type: NodeType | None) -> None:
+        super().__init__(node, node_type)
+        self.passes: SocketDef | None = None  # what arrives (scene.update_reroutes), None: nothing yet
+
+    @property
+    def title(self) -> str:
+        return self.node.label or "Reroute"
+
+    def relayout(self) -> None:
+        self.prepareGeometryChange()
+        self.width, self.height = REROUTE_SIZE
+        self.rows = []
+        if self.node_type is None:
+            return
+        for is_out, base in ((False, self.node_type.inputs[0]), (True, self.node_type.outputs[0])):
+            sdef = dataclasses.replace(base, type=self.passes.type) if self.passes is not None else base
+            sock = self.sockets.get((is_out, base.name))
+            if sock is None:
+                sock = SocketItem(self, sdef, is_out)
+                self.sockets[(is_out, base.name)] = sock
+            sock.sdef = sdef
+            sock.setPos(self.width if is_out else 0, self.height / 2)
+            sock.update()
+        self.update()
+
+    def set_passes(self, sdef: SocketDef | None) -> None:
+        if sdef != self.passes:
+            self.passes = sdef
+            self.relayout()
+
+    def boundingRect(self) -> QRectF:  # noqa: N802
+        r = theme.SOCKET_RADIUS + 6
+        return QRectF(-r, -r, self.width + 2 * r, self.height + 2 * r)
+
+    def body_rect(self) -> QRectF:
+        return QRectF(0, 0, self.width, self.height)
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor(theme.socket_color(self.passes.type)) if self.passes else QColor(theme.NODE_TEXT_DIM)
+        painter.setBrush(theme.NODE_BODY)
+        pen = QPen(theme.NODE_SELECTED, 1.6) if self.isSelected() else QPen(color, 1.4)
+        painter.setPen(pen)
+        h = self.height
+        painter.drawRoundedRect(self.body_rect(), h / 2, h / 2)
+        painter.setPen(QPen(color, 2.0))
+        painter.drawLine(QPointF(4, h / 2), QPointF(self.width - 4, h / 2))
+
+    def hoverMoveEvent(self, event) -> None:  # noqa: N802
+        self.setToolTip(
+            "Reroute point: drag to move; drag a socket to link; X deletes it and keeps the link"
+            + (f"<br>Passes on: {self.passes.type.value}" if self.passes else "")
+        )
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        QGraphicsItem.mousePressEvent(self, event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        QGraphicsItem.mouseMoveEvent(self, event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        QGraphicsItem.mouseReleaseEvent(self, event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        event.accept()

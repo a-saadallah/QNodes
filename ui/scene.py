@@ -21,7 +21,7 @@ from ..core.graph import COMMENT, FRAME, Frame, Graph, GraphError, Link
 from ..core.registry import NodeRegistry
 from ..core.sockets import SocketDef, SocketType, can_link
 from .frames import BoxItem, CommentItem, FrameItem, fit_rect, make_item
-from .items import LinkItem, NodeItem, SocketItem
+from .items import REROUTE_SIZE, LinkItem, NodeItem, RerouteItem, SocketItem
 
 try:  # Qt5: QtWidgets, Qt6: QtGui
     from qgis.PyQt.QtWidgets import QUndoCommand, QUndoStack
@@ -234,7 +234,7 @@ class GraphScene(QGraphicsScene):
 
     def _create_node_item(self, node) -> NodeItem:
         node_type = self.registry.get(node.type_id) if node.type_id in self.registry else None
-        item = NodeItem(node, node_type)
+        item = (RerouteItem if node.type_id == nodegroups.REROUTE else NodeItem)(node, node_type)
         self.addItem(item)
         self.node_items[node.id] = item
         item.relayout()
@@ -272,8 +272,15 @@ class GraphScene(QGraphicsScene):
                 item.relayout()
         self._sync_links()
 
+    def update_reroutes(self) -> None:
+        """Reroute points take the type of what arrives (colour, which links fit)."""
+        for nid, item in self.node_items.items():
+            if isinstance(item, RerouteItem):
+                item.set_passes(nodegroups.reroute_def(self.graph, nid))
+
     def _sync_links(self) -> None:
         """Recreate link items so they attach to the (re-created) sockets."""
+        self.update_reroutes()
         for li in list(self.link_items.values()):
             self.removeItem(li)
         self.link_items.clear()
@@ -449,6 +456,8 @@ class GraphScene(QGraphicsScene):
     def _rects(self) -> dict[str, layout.Rect]:
         out = {}
         for nid, item in self.node_items.items():
+            if isinstance(item, RerouteItem):
+                continue  # small, sits on links: never pushes nodes away
             r = item.sceneBoundingRect()
             out[nid] = (r.x(), r.y(), r.width(), r.height())
         return out
@@ -459,6 +468,7 @@ class GraphScene(QGraphicsScene):
         if not self.make_room_enabled():
             return
         rects = self._rects()
+        fixed = [nid for nid in fixed if nid in rects]
         moves = dict(extra or {})
         for nid, (x, y) in moves.items():
             rects[nid] = (x, y, rects[nid][2], rects[nid][3])
@@ -740,11 +750,86 @@ class GraphScene(QGraphicsScene):
                 self.graph.frames.pop(box.frame.id, None)
             for link in links:
                 self.graph.disconnect(link.to_node, link.to_socket)
+            bridges = self._reroute_bridges({item.node.id for item in nodes})
             for item in nodes:
                 self.graph.remove_node(item.node.id)
+            for bridge in bridges:
+                try:
+                    self.graph.connect(*bridge)
+                except GraphError:
+                    pass
             self._rebuild()
 
         self._edit("Delete", do)
+
+    def _reroute_bridges(self, deleted: set[str]) -> list[tuple[str, str, str, str]]:
+        """Deleting reroute points keeps the links through them: (from, socket, to, socket)."""
+        g = self.graph
+        out = []
+        for nid in deleted:
+            if nid not in g.nodes or g.nodes[nid].type_id != nodegroups.REROUTE:
+                continue
+            src, seen = g.links_into(nid, nodegroups.REROUTE_IN), {nid}
+            while src and src[0].from_node in deleted and src[0].from_node not in seen:
+                if g.nodes[src[0].from_node].type_id != nodegroups.REROUTE:
+                    break
+                seen.add(src[0].from_node)
+                src = g.links_into(src[0].from_node, nodegroups.REROUTE_IN)
+            if not src or src[0].from_node in deleted:
+                continue
+            for link in g.outgoing(nid):
+                if link.to_node not in deleted:
+                    out.append((src[0].from_node, src[0].from_socket, link.to_node, link.to_socket))
+        return out
+
+    def delete_link(self, link: Link) -> None:
+        def do():
+            self.graph.remove_link(link)
+            self._refresh_linked_inputs({link.to_node})
+
+        self._edit("Delete link", do)
+
+    # ---- reroute points -------------------------------------------------------------------
+
+    def add_reroute(self, link: Link, pos: QPointF) -> NodeItem | None:
+        """A reroute point on `link` at `pos`."""
+        made = self.add_reroutes([(link, pos)], "Add reroute point")
+        return made[0] if made else None
+
+    def add_reroutes(self, spots: list[tuple[Link, QPointF]], text: str = "Add reroute points") -> list:
+        spots = [(link, pos) for link, pos in spots if link in self.graph.links]
+        if not spots:
+            return []
+
+        def do():
+            made = []
+            w, h = REROUTE_SIZE
+            for link, pos in spots:
+                node = self.graph.add_node(
+                    nodegroups.REROUTE, position=(round(pos.x() - w / 2, 1), round(pos.y() - h / 2, 1))
+                )
+                self.graph.remove_link(link)
+                self.graph.connect(link.from_node, link.from_socket, node.id, nodegroups.REROUTE_IN)
+                self.graph.connect(node.id, nodegroups.REROUTE_OUT, link.to_node, link.to_socket)
+                made.append(node.id)
+            self._rebuild()
+            self.clearSelection()
+            for nid in made:
+                self.node_items[nid].setSelected(True)
+            return [self.node_items[nid] for nid in made]
+
+        return self._edit(text, do, affects=False)
+
+    def reroute_links(self, path: QPainterPath) -> list:
+        """Shift + right-drag: a reroute point where the stroke crosses each link."""
+        points = [path.pointAtPercent(i / 200) for i in range(201)] if path.length() > 0 else []
+        spots = []
+        for link, item in self.link_items.items():
+            shape = item.shape()
+            hit = next((p for p in points if shape.contains(p)), None)
+            if hit is not None:
+                spots.append((link, hit))
+        return self.add_reroutes(spots)
 
     def _copy_data(self, items: list[NodeItem], boxes: list[BoxItem] | None = None) -> dict:
         ids = {i.node.id for i in items}
@@ -976,7 +1061,29 @@ class GraphScene(QGraphicsScene):
         if other.is_output == origin.is_output or other.node_item is origin.node_item:
             return False
         out, inp = (origin, other) if origin.is_output else (other, origin)
-        return can_link(out.sdef, inp.sdef)
+        if not can_link(out.sdef, inp.sdef):
+            return False
+        if isinstance(inp.node_item, RerouteItem):  # into a reroute: must fit where it leads
+            return all(can_link(out.sdef, d) for d in self._reroute_targets(inp.node_id))
+        return True
+
+    def _reroute_targets(self, node_id: str, seen: set | None = None) -> list[SocketDef]:
+        """The inputs a reroute point (and the reroutes after it) finally feeds."""
+        seen = seen if seen is not None else set()
+        seen.add(node_id)
+        out = []
+        for link in self.graph.outgoing(node_id):
+            target = self.graph.nodes.get(link.to_node)
+            if target is None or link.to_node in seen:
+                continue
+            if target.type_id == nodegroups.REROUTE:
+                out += self._reroute_targets(link.to_node, seen)
+            elif target.type_id in self.registry:
+                try:
+                    out.append(self.registry.get(target.type_id).input(link.to_socket))
+                except KeyError:
+                    pass
+        return out
 
     def _mark_compatible(self, origin: SocketItem | None) -> None:
         for item in self.node_items.values():

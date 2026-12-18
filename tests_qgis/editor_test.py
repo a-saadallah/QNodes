@@ -1281,6 +1281,101 @@ override = QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_J, Qt.KeyboardModi
 assert view.event(override) and override.isAccepted()
 print("frames and comments ok")
 
+# --- reroute points ---
+from qnodes.core.nodegroups import REROUTE, flatten  # noqa: E402
+from qnodes.ui.items import RerouteItem  # noqa: E402
+
+dock.new_graph()
+pump()
+rsc = dock.scene
+rlayer = QgsVectorLayer("Point?crs=EPSG:3857&field=kind:string", "Wells", "memory")
+feats = []
+for i in range(30):
+    f = QgsFeature(rlayer.fields())
+    f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(i * 10, 0)))
+    f.setAttributes(["a" if i % 2 else "b"])
+    feats.append(f)
+rlayer.dataProvider().addFeatures(feats)
+QgsProject.instance().addMapLayer(rlayer)
+src = rsc.add_node("qnodes.vector_input", QPointF(0, 0), {"layer": rlayer.id()})
+bufr = rsc.add_node("native:buffer", QPointF(500, 0))
+viewr = rsc.add_node("qnodes.viewer", QPointF(850, 0))
+numr = rsc.add_node("qnodes.number", QPointF(0, 300))
+rsc.graph.connect(src.node.id, "layer", bufr.node.id, "INPUT")
+rsc.graph.connect(bufr.node.id, "OUTPUT", viewr.node.id, "layer")
+rsc._rebuild()
+view.frame()
+pump()
+link = next(l for l in rsc.graph.links if l.to_node == bufr.node.id)
+li = rsc.link_items[link]
+mid = li.path().pointAtPercent(0.5)
+rr = rsc.add_reroute(link, mid)
+assert isinstance(rr, RerouteItem) and rr.passes is not None and rr.passes.type.value == "vector"
+ids = {(l.from_node, l.to_node) for l in rsc.graph.links}
+assert (src.node.id, rr.node.id) in ids and (rr.node.id, bufr.node.id) in ids
+flat = flatten(rsc.root).graph
+assert (src.node.id, bufr.node.id) in {(l.from_node, l.to_node) for l in flat.links}
+# field pickers see the layer through the reroute
+assert [lay.name() for lay in rsc.upstream_layers(bufr.node.id, "INPUT")], "picker through reroute"
+# only fitting links: a number output cannot go into a reroute that carries layers into Buffer
+src_items = {i.node.id: i for i in rsc.node_items.values()}
+num_out = src_items[numr.node.id].socket(True, "value")
+assert not rsc._compatible(num_out, rr.socket(False, "input"))
+assert rsc._compatible(rr.socket(True, "output"), src_items[bufr.node.id].socket(False, "INPUT"))
+assert not rsc._compatible(rr.socket(True, "output"), src_items[bufr.node.id].socket(False, "DISTANCE"))
+
+# drag it: it moves (it is not inserted anywhere, links follow)
+start = rr.sceneBoundingRect().center()
+drag(start, start + QPointF(0, 120))
+rsc.finish_animation()
+rr = rsc.node_items[rr.node.id]
+assert abs(rr.node.position[1] - (mid.y() - 8 + 120)) < 2, rr.node.position
+assert len(rsc.graph.links) == 3
+
+# a run goes straight through
+run_and_wait()
+assert rsc.node_items[bufr.node.id].status in ("ok", "cached"), rsc.node_items[bufr.node.id].status
+assert rsc.node_items[viewr.node.id].status in ("ok", "cached")
+
+# Shift + right-drag across the link after Buffer: one more reroute
+link2 = next(l for l in rsc.graph.links if l.to_node == viewr.node.id)
+m2 = rsc.link_items[link2].path().pointAtPercent(0.5)
+R = Qt.MouseButton.RightButton
+S = Qt.KeyboardModifier.ShiftModifier
+
+
+def rsend(kind, sp, buttons):
+    vp = view.viewport()
+    p = QPointF(view.mapFromScene(sp))
+    ev = QMouseEvent(kind, p, QPointF(vp.mapToGlobal(p.toPoint())), R, buttons, S)
+    QApplication.sendEvent(vp, ev)
+    pump(2)
+
+
+rsend(QEvent.Type.MouseButtonPress, m2 + QPointF(0, -60), R)
+rsend(QEvent.Type.MouseMove, m2, R)
+rsend(QEvent.Type.MouseMove, m2 + QPointF(0, 60), R)
+rsend(QEvent.Type.MouseButtonRelease, m2 + QPointF(0, 60), Qt.MouseButton.NoButton)
+reroutes = [n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]
+assert len(reroutes) == 2, reroutes
+assert len(rsc.graph.links) == 4
+
+# deleting reroute points keeps the links (one undo step each way)
+rsc.clearSelection()
+for n in reroutes:
+    rsc.node_items[n.id].setSelected(True)
+rsc.delete_selected()
+assert not [n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]
+assert {(l.from_node, l.to_node) for l in rsc.graph.links} == {
+    (src.node.id, bufr.node.id),
+    (bufr.node.id, viewr.node.id),
+}
+rsc.undo_stack.undo()
+assert len([n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]) == 2
+# offered in the add-node search too
+assert REROUTE in {t.id for t in rsc.registry}
+print("reroute points ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

@@ -12,7 +12,7 @@ from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, 
 from . import theme
 from .frames import COLORS, BoxItem, FrameItem
 from .help import open_help
-from .items import NodeItem, SocketItem
+from .items import LinkItem, NodeItem, SocketItem
 from .scene import GraphScene
 from .search import NodeSearch
 
@@ -26,6 +26,7 @@ Drag socket → socket            connect (drag from an input to detach)
 Drop a link on empty space      add a fitting node
 Drag a node onto a link         insert it (hold Alt: just move)
 Ctrl + right-drag               cut links
+Shift + right-drag · dbl-click  reroute point on links · on a link
 Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
 Ctrl+G · Ctrl+Alt+G             group selected · ungroup
@@ -64,6 +65,7 @@ class GraphView(QGraphicsView):
         self.setStyleSheet("QGraphicsView { background: #1d1d1d; border: none; }")
         self._pan: QPoint | None = None
         self._cut: QGraphicsPathItem | None = None
+        self._reroute_stroke = False  # the right-drag stroke adds reroute points (else cuts)
         self.root_name = "Graph"  # the tab's name, first in the breadcrumbs (set by the dock)
         # Inside a group: where you are, each part clickable to go back out.
         self.crumbs = QLabel(self)
@@ -219,11 +221,15 @@ class GraphView(QGraphicsView):
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
-        if event.button() == Qt.MouseButton.RightButton and mods & Qt.KeyboardModifier.ControlModifier:
+        stroke = mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        if event.button() == Qt.MouseButton.RightButton and stroke:
+            # Ctrl: cut the links crossed; Shift: a reroute point on each link crossed
+            self._reroute_stroke = not mods & Qt.KeyboardModifier.ControlModifier
             start = self.mapToScene(self._event_pos(event))
             path = QPainterPath(start)
             self._cut = QGraphicsPathItem(path)
-            pen = QPen(QColor("#e05050"), 1.5 / self.zoom(), Qt.PenStyle.DashLine)
+            color = QColor("#e0c050") if self._reroute_stroke else QColor("#e05050")
+            pen = QPen(color, 1.5 / self.zoom(), Qt.PenStyle.DashLine)
             self._cut.setPen(pen)
             self._cut.setZValue(100)
             self.gscene.addItem(self._cut)
@@ -256,7 +262,10 @@ class GraphView(QGraphicsView):
             cut, self._cut = self._cut, None
             self.gscene.removeItem(cut)
             self.unsetCursor()
-            self.gscene.cut_links(cut.path())
+            if self._reroute_stroke:
+                self.gscene.reroute_links(cut.path())
+            else:
+                self.gscene.cut_links(cut.path())
             return
         super().mouseReleaseEvent(event)
 
@@ -269,9 +278,16 @@ class GraphView(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            return  # Ctrl+right is the cut tool
+        if event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            return  # Ctrl / Shift + right-drag: cut / reroute stroke
         item = self.itemAt(event.pos())
+        if isinstance(item, LinkItem) and item.link is not None:
+            link, at = item.link, self.mapToScene(event.pos())
+            menu = QMenu(self)
+            menu.addAction("Add reroute point\tDouble-click", lambda: self.gscene.add_reroute(link, at))
+            menu.addAction("Delete link", lambda: self.gscene.delete_link(link))
+            menu.exec(event.globalPos())
+            return
         while item is not None and not isinstance(item, (NodeItem, BoxItem)):
             item = item.parentItem()
         if isinstance(item, (NodeItem, BoxItem)) and not item.isSelected():

@@ -166,7 +166,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Node groups UI (Ctrl+G, edit inside, breadcrumbs)
 - [x] Frames and comments (`ui/frames.py`, `Graph.frames`): editor only, saved with the graph and
       its groups, undo / copy / paste like nodes; a frame carries what is inside when dragged
-- [ ] Reroute points
+- [x] Reroute points (`qnodes.reroute`, built in like Group Input/Output): links around them in
+      `flatten`, so runs, caching and results are the same as without; typed by what arrives
 - [x] Undo/redo, copy/paste, duplicate, mute, collapse, cut links, layer drag & drop
 - [x] Thread-safe runs: each run gets its own copies of project layers; results are
       handed between threads explicitly; runs never overlap (see `qgis_nodes/runtime.py`)

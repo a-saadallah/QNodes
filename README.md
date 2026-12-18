@@ -63,6 +63,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | Add a fitting node | Drop a link on empty canvas: the search only shows nodes that fit. Or drag an unconnected node onto a link to insert it (Alt: just move); the nodes after it slide right to make room |
 | No overlapping nodes | Drop or add a node on top of others and they slide out of the way; pasted nodes land in free space (Settings › *Make room for nodes*) |
 | Cut links | **Ctrl + right-drag** across them |
+| Reroute points | Double-click a link (or **Shift + right-drag** across links) for a dot that routes it; drag it, link on from it; **X** removes it and keeps the link. Never runs |
 | Frames and comments | **Ctrl+J** puts a coloured, titled frame around the selected nodes: drag its title to move it with everything inside, its corner to resize; right-click for colour and *Fit to the nodes inside*. **Shift+C** adds a comment (a note). Both are saved with the graph and never run |
 | Full screen, second screen | <img src="ui/full_screen.svg" width="16" alt=""> button or **F11**: the editor fills the screen it is on (**F11**/**Esc** puts it back); drag the empty space of its bars to move it to another screen. Floated, the editor is a normal window: drag its title bar or empty bar space (also out of maximized, to another screen, or to snap), double-click to maximize; *Dock back* in the toolbar returns it to QGIS |
 | Change a number | Drag the field left/right (**Shift**: fine), or click and type (`2*5`, `sqrt(2)` work) |
