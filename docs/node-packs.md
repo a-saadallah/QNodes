@@ -44,7 +44,13 @@ version: 1                           # bump when behaviour changes (clears cache
 - `settings` (optional): how the dialog shows each `{config.NAME}` the pack uses:
   `{NAME: {label, type: file|folder, description, find}}`. With `find: program_name` the user
   may choose a folder (e.g. the unzipped download): QNodes looks for `program_name` (or
-  `program_name.exe`) up to three folders deep inside it. A `.zip` file gets "unzip it first". Without it, a placeholder followed by a
+  `program_name.exe`) up to three folders deep inside it. A `.zip` file gets "unzip it first".
+  `install: {windows: URL, linux: URL, macos: URL, macos-arm64: URL}` (zip files; `https://`, or
+  `file://` for a team share) adds a **Download and set up…** button to the setting: after the
+  user's yes, QNodes downloads the zip for this computer through QGIS's network access (proxy
+  settings apply), unpacks it into `<QGIS profile>/qnodes/tools/<setting>/` (replacing an earlier
+  copy only once the new one is complete) and fills in the folder. `install_size: "about 25 MB"`
+  is shown when asking. Zip entries that point outside the folder are refused. Without it, a placeholder followed by a
   path separator (`{config.snap_home}/bin/gpt`) is shown as a folder, anything else as a program.
 - `inputs` / `outputs`: name → `{type, default, label, optional, format, min, max, choices}`.
   Types: `vector raster pointcloud mesh number integer bool string field crs extent file any`.

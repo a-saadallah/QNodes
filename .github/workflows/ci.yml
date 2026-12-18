@@ -52,6 +52,7 @@ jobs:
       - run: python3 tests_qgis/region_test.py
       - run: python3 tests_qgis/fields_test.py
       - run: python3 tests_qgis/python_nodes_test.py
+      - run: python3 tests_qgis/install_test.py
       - name: Get WhiteboxTools (for the pack test; the test skips without it)
         continue-on-error: true
         run: |

@@ -31,3 +31,12 @@ def save_tool_config(values: dict[str, str]) -> None:
             s.setValue(key, value)
         else:
             s.remove(key)
+
+
+def tools_dir() -> str:
+    """<QGIS profile>/qnodes/tools: where Download and set up puts external tools."""
+    import os
+
+    from qgis.core import QgsApplication
+
+    return os.path.join(QgsApplication.qgisSettingsDirPath(), "qnodes", "tools")

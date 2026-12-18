@@ -19,15 +19,17 @@ from qgis.PyQt.QtWidgets import (
     QInputDialog,
     QLabel,
     QMessageBox,
+    QProgressDialog,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from ..core import toolinstall
 from ..core.manifest import ToolSetting, collect_settings, tool_status
 from ..core.registry import current_platform
-from ..qgis_nodes.tool_settings import save_tool_config, tool_config
+from ..qgis_nodes.tool_settings import save_tool_config, tool_config, tools_dir
 from .help import open_help
 
 OK_COLOR, BAD_COLOR, DIM_COLOR = "#3f9f3f", "#d04040", "#8a8a8a"
@@ -51,6 +53,7 @@ def used_by_text(tools, plain: bool = False, shown: int = 4) -> str:
 class _Row:
     def __init__(self, setting: ToolSetting, value: str) -> None:
         self.setting = setting
+        self.install_btn: QPushButton | None = None
         self.widget = QgsFileWidget()
         self.widget.setStorageMode(_mode("GetDirectory" if setting.kind == "folder" else "GetFile"))
         if setting.kind == "file" and current_platform() == "windows":
@@ -67,8 +70,11 @@ class _Row:
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, registry, parent=None, user_packs_dir: str | None = None) -> None:
+    def __init__(
+        self, registry, parent=None, user_packs_dir: str | None = None, install_dir: str | None = None
+    ) -> None:
         super().__init__(parent)
+        self.install_dir = install_dir or tools_dir()  # Download and set up puts tools here
         self.setWindowTitle("QNodes Settings")
         from .graphbar import plugin_icon
 
@@ -199,11 +205,109 @@ class SettingsDialog(QDialog):
         self.grid.addWidget(name, r, 0)
         self.grid.addWidget(row.widget, r, 1)
         self.grid.addWidget(row.status, r, 2)
-        self.grid.addWidget(details, r + 1, 1, 1, 2)
+        self.grid.addWidget(details, r + 1, 1, 1, 3)
         details.setContentsMargins(0, 0, 0, 10)
+        url = toolinstall.install_url(setting.install)
+        if url:
+            row.install_btn = QPushButton("Download and set up…")
+            row.install_btn.setToolTip(
+                f"Download {setting.label.replace(' folder', '').replace(' program', '')} "
+                f"({setting.install_size or 'zip file'}) from<br>{url}<br>into "
+                f"{os.path.join(self.install_dir, setting.name)} and set it here"
+            )
+            row.install_btn.clicked.connect(lambda *_, n=setting.name: self.install(n))
+            self.grid.addWidget(row.install_btn, r, 3)
         row.widget.fileChanged.connect(lambda *_: self._refresh_all())
         self.rows[setting.name] = row
         self._refresh(row)
+
+    # ---- Download and set up ----------------------------------------------------------
+
+    def confirm_install(self, setting: ToolSetting, url: str, target: str) -> bool:
+        """Ask before downloading (tests replace it)."""
+        what = setting.label.replace(" folder", "").replace(" program", "")
+        size = f" ({setting.install_size})" if setting.install_size else ""
+        answer = QMessageBox.question(
+            self,
+            "Download and set up",
+            f"Download {what}{size} from<br><b>{url}</b><br><br>and unpack it into<br>{target}?<br><br>"
+            "An earlier copy in that folder is replaced.",
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def show_install_error(self, text: str) -> None:
+        QMessageBox.warning(self, "Download and set up", text)
+
+    def install(self, name: str) -> str | None:
+        """Download the tool's zip for this computer, unpack it and set the folder.
+        Returns the folder, or None (declined, canceled, failed)."""
+        from qgis.core import QgsFileDownloader
+        from qgis.PyQt.QtCore import QEventLoop
+
+        row = self.rows[name]
+        setting = row.setting
+        url = toolinstall.install_url(setting.install)
+        if not url:
+            return None
+        target = os.path.join(self.install_dir, name)
+        if not self.confirm_install(setting, url, target):
+            return None
+        os.makedirs(self.install_dir, exist_ok=True)
+        zip_path = os.path.join(self.install_dir, f".{name}_download.zip")
+        progress = QProgressDialog(f"Downloading {setting.label}…", "Cancel", 0, 100, self)
+        progress.setWindowTitle("Download and set up")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setValue(0)
+        outcome: dict[str, object] = {}
+        loop = QEventLoop()
+
+        def on_progress(done, total):
+            if total > 0:
+                progress.setMaximum(100)
+                progress.setValue(int(done * 100 / total))
+                progress.setLabelText(
+                    f"Downloading {setting.label}… {done / 1e6:.1f} of {total / 1e6:.1f} MB"
+                )
+
+        def finish(key, value=True):
+            outcome.setdefault(key, value)
+            loop.quit()
+
+        downloader = QgsFileDownloader(QUrl(url), zip_path, "", True)
+        downloader.downloadProgress.connect(on_progress)
+        downloader.downloadCompleted.connect(lambda *_: finish("done"))
+        downloader.downloadError.connect(lambda errors: finish("error", "; ".join(errors)))
+        downloader.downloadCanceled.connect(lambda: finish("canceled"))
+        progress.canceled.connect(downloader.cancelDownload)
+        downloader.startDownload()
+        if not outcome:
+            loop.exec()
+        try:
+            if "error" in outcome or "canceled" in outcome or "done" not in outcome:
+                if "error" in outcome:
+                    self.show_install_error(f"The download failed: {outcome['error']}")
+                return None
+            progress.setLabelText(f"Unpacking {setting.label}…")
+            progress.setRange(0, 0)
+            from qgis.PyQt.QtWidgets import QApplication
+
+            QApplication.processEvents()
+            try:
+                toolinstall.unpack(zip_path, target, [setting.find] if setting.find else None)
+            except (toolinstall.InstallError, OSError) as exc:
+                self.show_install_error(f"Could not set it up: {exc}")
+                return None
+        finally:
+            progress.close()
+            if os.path.exists(zip_path):
+                try:
+                    os.remove(zip_path)
+                except OSError:
+                    pass
+        row.widget.setFilePath(target)
+        self._refresh_all()
+        return target
 
     def values(self) -> dict[str, str]:
         return {name: row.value for name, row in self.rows.items()}

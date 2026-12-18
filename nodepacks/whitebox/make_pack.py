@@ -235,9 +235,16 @@ def make_pack(exe: str) -> dict:
                     "type": "folder",
                     "find": "whitebox_tools",
                     "download": "https://www.whiteboxgeo.com/download-whiteboxtools/",
-                    "description": "The folder you unzipped the WhiteboxTools download into "
-                    "(whiteboxgeo.com › Download, free: WhiteboxTools_win_amd64.zip on Windows; not the "
-                    "'Source code' zip from GitHub). QNodes finds whitebox_tools.exe inside it.",
+                    "install": {
+                        "windows": "https://www.whiteboxgeo.com/WBT_Windows/WhiteboxTools_win_amd64.zip",
+                        "linux": "https://www.whiteboxgeo.com/WBT_Linux/WhiteboxTools_linux_amd64.zip",
+                        "macos": "https://www.whiteboxgeo.com/WBT_Darwin/WhiteboxTools_darwin_amd64.zip",
+                        "macos-arm64": "https://www.whiteboxgeo.com/WBT_Darwin/WhiteboxTools_darwin_m_series.zip",
+                    },
+                    "install_size": "about 25 MB",
+                    "description": "Easiest: Download and set up. Or the folder you unzipped the WhiteboxTools "
+                    "download into (whiteboxgeo.com, free; not the 'Source code' zip from GitHub): QNodes finds "
+                    "whitebox_tools.exe inside it.",
                 }
             },
             "progress_regex": "(\\d+)%",

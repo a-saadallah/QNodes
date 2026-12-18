@@ -216,6 +216,8 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Pack files with many tools (`format: qnodes-pack`), switches, multi-file inputs, layer-or-number inputs,
       `copy_of` outputs for tools that change their input
 - [x] WhiteboxTools pack: 473 tools generated from the program (`nodepacks/whitebox/make_pack.py`)
+- [x] Download and set up (`core/toolinstall.py`): a setting's `install` URLs give a button that downloads,
+      unpacks into the profile and sets the tool (first step towards the pack manager)
 - [ ] Node packs: PDAL CLI, GDAL extras, CloudCompare (beyond the example)
 
 **Phase 4: remote sensing and isolation**

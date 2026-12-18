@@ -86,7 +86,7 @@ class ToolManifest:
     env: dict[str, str] = field(default_factory=dict)
     version: int = 1
     path: str | None = None  # where the manifest was loaded from
-    settings: dict[str, dict[str, str]] = field(default_factory=dict)  # optional labels for {config.*}
+    settings: dict[str, dict[str, Any]] = field(default_factory=dict)  # optional labels for {config.*}
 
     @property
     def platforms(self) -> tuple[str, ...]:
@@ -161,7 +161,7 @@ def parse_manifest(data: dict[str, Any], path: str | None = None) -> ToolManifes
     )
 
 
-def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
+def _parse_settings(raw: Any) -> dict[str, dict[str, Any]]:
     """Optional `settings:` block: {name: {label, type: file|folder, description}}."""
     if raw is None:
         return {}
@@ -173,9 +173,19 @@ def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
         kind = spec.get("type", "")
         if kind and kind not in ("file", "folder"):
             raise ManifestError(f"setting '{name}': type must be 'file' or 'folder'")
-        out[str(name)] = {
-            k: str(v) for k, v in spec.items() if k in ("label", "type", "description", "find", "download")
+        entry: dict[str, Any] = {
+            k: str(v)
+            for k, v in spec.items()
+            if k in ("label", "type", "description", "find", "download", "install_size")
         }
+        if "install" in spec:
+            from .toolinstall import check_install_spec
+
+            try:
+                entry["install"] = check_install_spec(spec["install"])
+            except ValueError as exc:
+                raise ManifestError(f"setting '{name}': {exc}") from None
+        out[str(name)] = entry
     return out
 
 
@@ -262,6 +272,9 @@ class ToolSetting:
     kind: str  # "file" or "folder"
     description: str = ""
     used_by: list[ToolManifest] = field(default_factory=list)
+    find: str = ""  # the program to look for when the setting is a folder
+    install: dict[str, str] = field(default_factory=dict)  # system -> zip URL (Download and set up)
+    install_size: str = ""
 
 
 def _templates(manifest: ToolManifest) -> list[str]:
@@ -296,6 +309,9 @@ def collect_settings(manifests: list[ToolManifest], saved: dict[str, Any] | None
             s.label = spec.get("label") or s.label
             s.kind = spec.get("type") or s.kind
             s.description = spec.get("description") or s.description
+            s.find = spec.get("find") or s.find
+            s.install = spec.get("install") or s.install
+            s.install_size = spec.get("install_size") or s.install_size
     for name in saved or {}:
         found.setdefault(name, ToolSetting(name, name.replace("_", " ").capitalize(), "file"))
     return sorted(found.values(), key=lambda s: s.label.lower())
