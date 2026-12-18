@@ -143,6 +143,8 @@ Both are versioned from day one because other people will write graphs and packs
   normal window owned by QGIS once the mouse is released (`CustomizeWindowHint`, or Windows greys out
   maximize). Qt does not lay out the main window again when a dock floated from code is docked back
   (it stays at its floating place, invisible), so `_relayout_main` re-applies the layout.
+- Floating, the title bar is left to the system (Qt's dock drag would fight the native move), and
+  empty bar space is a grip: `startSystemMove()`, or in full screen, jump to the screen under the mouse.
 - Point cloud *sampling* uses the PDAL Processing algorithms, which need QGIS 3.32+.
 
 ## Roadmap

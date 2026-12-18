@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 
 from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
-from qgis.PyQt.QtCore import QRect, QSize, Qt, QTimer, pyqtSlot
+from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSlot
 from qgis.PyQt.QtGui import QKeySequence
 from qgis.PyQt.QtWidgets import (
     QApplication,
@@ -54,12 +54,26 @@ from .task import GraphTask
 from .view import SHORTCUTS, GraphView
 
 PREVIEW_GROUP = "QNodes Preview"
+_TITLE_EVENTS = {
+    QEvent.Type.NonClientAreaMouseButtonPress,
+    QEvent.Type.NonClientAreaMouseButtonDblClick,
+    QEvent.Type.NonClientAreaMouseMove,
+    QEvent.Type.NonClientAreaMouseButtonRelease,
+}
 STOP_HINT_MS = 4000  # after Stop: explain the wait when the running node takes longer than this
 GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group belongs to
 PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
 FULL_SCREEN_TIP = "Full screen (F11): the editor fills the screen it is on. Esc or F11 to leave."
+
+
+def _global_pos(event) -> QPoint:
+    """A mouse event's screen position (Qt 6: globalPosition, Qt 5: globalPos)."""
+    if hasattr(event, "globalPosition"):
+        return event.globalPosition().toPoint()
+    return event.globalPos()
+
 
 SAMPLING_LABELS = [
     (SamplingMode.REGION, "Preview region"),
@@ -106,6 +120,7 @@ class QNodesDock(QDockWidget):
         self._unseen_errors = 0
         # Before full screen: was the dock docked, and the floating window's place. None: not full screen.
         self._before_full: tuple[bool, QRect] | None = None
+        self._grab: QPoint | None = None  # where a drag on the grip (empty bar space) started
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -115,6 +130,9 @@ class QNodesDock(QDockWidget):
         self._build_ui()
         self._add_tab(workspace.next_default_name([]), Graph(registry))
         self.topLevelChanged.connect(self._floating_changed)
+        self.installEventFilter(self)  # the floating window's own title bar: see eventFilter
+        for grip in self._grips:
+            grip.installEventFilter(self)
 
     # =========================================================================
     # UI
@@ -268,6 +286,7 @@ class QNodesDock(QDockWidget):
         bar.addWidget(self.mode_combo)
         bar.addWidget(self.fraction_spin)
         spacer = QWidget()
+        self._grips = [self.graph_bar, bar, spacer]  # empty space that moves the floating window
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         spacer.setStyleSheet("background: transparent;")
         bar.addWidget(spacer)
@@ -335,6 +354,7 @@ class QNodesDock(QDockWidget):
         row.addWidget(self.progress)
         row.addWidget(self.elapsed)
         row.addWidget(self.log_btn)
+        self._grips.append(bar)
         return bar
 
     def open_settings(self) -> bool:
@@ -1008,6 +1028,57 @@ class QNodesDock(QDockWidget):
     # =========================================================================
     # Floating window and full screen
     # =========================================================================
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if obj is self:
+            # Floating, the editor is a normal window: leave its title bar to the system (drag a
+            # maximized window off to another screen, snap, double-click to maximize). Qt's dock
+            # dragging would take the press and fight the system's move.
+            return self.isWindow() and self.windowType() == Qt.WindowType.Window and kind in _TITLE_EVENTS
+        if obj in self._grips and self.isFloating():
+            return self._grip_event(event)
+        return False
+
+    def _grip_event(self, event) -> bool:
+        """Empty space in the bars works like a title bar: drag to move (full screen: to the screen
+        under the mouse), double-click to maximize or restore."""
+        kind = event.type()
+        left = Qt.MouseButton.LeftButton
+        if kind == QEvent.Type.MouseButtonDblClick and event.button() == left:
+            self._grab = None
+            if self.is_full_screen():
+                pass
+            elif self.isMaximized():
+                self.showNormal()
+            else:
+                self.showMaximized()
+            return True
+        if kind == QEvent.Type.MouseButtonPress and event.button() == left:
+            self._grab = _global_pos(event)
+            return True
+        if kind == QEvent.Type.MouseMove and self._grab is not None and event.buttons() & left:
+            here = _global_pos(event)
+            if self.is_full_screen():
+                self._full_screen_on(QApplication.screenAt(here))
+            elif (here - self._grab).manhattanLength() >= QApplication.startDragDistance():
+                self._grab = None
+                handle = self.windowHandle()
+                if handle is not None:
+                    handle.startSystemMove()  # the system's move: snap, other screens, un-maximize
+            return True
+        if kind == QEvent.Type.MouseButtonRelease and self._grab is not None:
+            self._grab = None
+            return True
+        return False
+
+    def _full_screen_on(self, screen) -> None:
+        """Full screen on another screen."""
+        if screen is None or screen == self.screen():
+            return
+        self.showNormal()
+        self.setGeometry(screen.availableGeometry().adjusted(40, 40, -40, -40))
+        self.showFullScreen()
 
     def _floating_changed(self, floating: bool) -> None:
         self._dock_back_action.setVisible(floating)

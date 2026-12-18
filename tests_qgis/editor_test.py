@@ -1151,10 +1151,21 @@ pump()
 assert fdock.windowType() == Qt.WindowType.Window, fdock.windowFlags()
 assert fdock.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint
 assert fdock.parentWidget() is win  # still owned by QGIS
-fdock.showMaximized()
-pump()
-assert fdock.isMaximized()
-fdock.showNormal()
+
+
+def grip_click(widget, kind):
+    pos = QPointF(widget.width() - 3, widget.height() / 2)
+    glob = QPointF(widget.mapToGlobal(pos.toPoint()))
+    L = Qt.MouseButton.LeftButton
+    app.sendEvent(widget, QMouseEvent(kind, pos, glob, L, L, Qt.KeyboardModifier.NoModifier))
+    pump(3)
+
+
+# empty space of the bars works like a title bar: double-click maximizes, again restores
+grip_click(fdock.graph_bar, QEvent.Type.MouseButtonDblClick)
+assert fdock.isMaximized(), "double-click on the graph bar"
+grip_click(fdock.graph_bar, QEvent.Type.MouseButtonDblClick)
+assert not fdock.isMaximized()
 fdock.toggle_full_screen()  # from floating: back to the same floating window
 pump()
 assert fdock.isFullScreen()
@@ -1171,6 +1182,8 @@ pump()
 fdock.dock_back()
 pump()
 assert not fdock.isFloating() and not fdock.is_full_screen()
+grip_click(fdock.graph_bar, QEvent.Type.MouseButtonDblClick)  # docked: the bar is just a bar
+assert not fdock.isFloating() and not fdock.isMaximized()
 fdock.shutdown()
 win.close()
 print("full screen ok")
