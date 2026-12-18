@@ -677,6 +677,7 @@ evaluates that expression for every feature, in one go:</p>
   <li>Inputs of field nodes take a typed value, a Number / String / Boolean node, or another field node (◆ sockets).</li>
   <li>Field nodes are fast: no extra layers are made, the whole chain runs inside the node that uses it.</li>
   <li>Hover the ƒ line for the full expression. <code>…</code> stands for a value only known after a run (e.g. from a group).</li>
+  <li>Under it, <b>on …</b> names the layer the expression is evaluated on: the layer going into the node where the chain ends. A field the node names that this layer lacks shows in orange, e.g. <code>⚠ no "popul" in Blocks</code>. A chain used in several nodes lists all their layers and warns for each one. Layers made by other nodes are known after a preview run.</li>
 </ul>
 </section>
 

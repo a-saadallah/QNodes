@@ -95,6 +95,7 @@ STATUS_COLORS = {
     "running": QColor("#4f8fe0"),
 }
 PREVIEW_TAG = QColor("#e0a030")
+FIELD_WARN = QColor("#f0a040")  # field node: a field the layer lacks
 
 
 def header_color(category: str, type_id: str = "") -> QColor:

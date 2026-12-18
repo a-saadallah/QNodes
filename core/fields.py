@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from .registry import NodeRegistry, NodeType
@@ -359,3 +360,51 @@ def preview(graph, node_id: str, _depth: int = 0) -> str | None:
         return str(node_type.compute(None, inputs)[OUT])
     except Exception:  # noqa: BLE001 - only a preview
         return None
+
+
+# ---- where the expression is used: shown under the formula ---------------------------------------
+
+
+@dataclass(frozen=True)
+class FieldUse:
+    """The layers a field node's expression is evaluated on, and the fields it names that are
+    missing there."""
+
+    layers: tuple[str, ...] = ()  # names of the layers it is used on
+    unknown: int = 0  # uses whose layer is only known after a preview run
+    missing: tuple[tuple[str, str], ...] = ()  # (field, layer) not found
+
+    def text(self) -> str:
+        if self.missing:
+            name, layer = self.missing[0]
+            more = f"  (+{len(self.missing) - 1})" if len(self.missing) > 1 else ""
+            return f'\u26a0  no "{name}" in {layer}{more}'
+        if self.layers:
+            return "on  " + ", ".join(self.layers) + ("  \u2026" if self.unknown else "")
+        if self.unknown:
+            return "on  \u2026 after a preview run"
+        return "on  \u2014 not used yet"
+
+    def tooltip(self) -> str:
+        lines = []
+        if self.layers:
+            lines.append("Evaluated per feature of: " + ", ".join(self.layers))
+        if self.unknown:
+            lines.append("Some layers are only known after a preview run.")
+        if not self.layers and not self.unknown:
+            lines.append("Link it (directly or through other field nodes) into a node with a layer.")
+        for name, layer in self.missing:
+            lines.append(f'Field "{name}" is not in {layer}: that node will fail or get NULL.')
+        return "<br>".join(lines)
+
+
+def find_missing(names, layers) -> tuple[tuple[str, str], ...]:
+    """(field, layer) for every named field a layer lacks. layers: [(layer name, field names, or
+    None when not a vector layer)]. Field names compare without case, like QGIS expressions."""
+    out = []
+    for layer, have in layers:
+        if have is None:
+            continue
+        lower = {f.lower() for f in have}
+        out += [(n, layer) for n in names if n and n.lower() not in lower]
+    return tuple(dict.fromkeys(out))

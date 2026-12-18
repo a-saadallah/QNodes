@@ -107,3 +107,16 @@ def test_values_text_reroutes_and_groups(reg):
     assert expr_of(g, reg, "ex") == "if((\"kind\" = 'o''ak'), 2.5 * 2, 0)"
     assert preview(g, "ex") == "if(…, 2.5 * 2, 0)"  # a group's output is only known by running
     assert node.id in g.nodes
+
+
+def test_field_use_line_and_missing_fields():
+    missing = fields.find_missing(
+        ["pop", "Name", ""], [("Blocks", ["POP", "name"]), ("Roads", ["kind"]), ("dem", None)]
+    )
+    assert missing == (("pop", "Roads"), ("Name", "Roads"))  # case-insensitive, rasters skipped
+    assert fields.FieldUse().text() == "on  — not used yet"
+    assert fields.FieldUse(unknown=1).text() == "on  … after a preview run"
+    assert fields.FieldUse(layers=("Blocks",)).text() == "on  Blocks"
+    warn = fields.FieldUse(layers=("Blocks", "Roads"), missing=missing)
+    assert warn.text() == '⚠  no "pop" in Roads  (+1)'
+    assert 'Field "Name" is not in Roads' in warn.tooltip()

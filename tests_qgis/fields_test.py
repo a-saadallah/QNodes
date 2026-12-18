@@ -148,6 +148,22 @@ layers, pending = s.downstream_layers(pop)
 assert layers and [f.name() for f in layers[0].fields()][:3] == ["pop", "name", "r"], layers
 assert pending is None
 
+# each field node shows the layer it is used on, and warns about a field that layer lacks
+use = s.node_items[pop].field_use
+assert use is not None and use.layers == ("Blocks",) and not use.missing, use
+assert s.node_items[both].field_use.text() == "on  Blocks", s.node_items[both].field_use
+s.set_value(pop, "name", "popul")
+use = s.node_items[pop].field_use
+assert use.missing == (("popul", "Blocks"),) and use.text().startswith("\u26a0"), use
+assert not s.node_items[both].field_use.missing  # only the node that names the field warns
+expr = add("qnodes.field_expression", 0, 1100, expression='"r" + "nope" + {a}')
+g.connect(expr, "field", buf, "DISTANCE")  # replaces the link from "twice"
+s._rebuild()
+assert s.node_items[expr].field_use.missing == (("nope", "Blocks"),), s.node_items[expr].field_use
+assert s.node_items[twice].field_use.text() == "on  \u2014 not used yet", s.node_items[twice].field_use
+s.set_value(pop, "name", "pop")
+assert not s.node_items[pop].field_use.missing
+
 # a changed value updates the formula at once
 s.set_value(big, "b", 10.0)
 assert s.node_items[both].formula.startswith('(("pop" / $area) > 10)'), s.node_items[both].formula

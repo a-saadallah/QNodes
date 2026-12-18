@@ -268,6 +268,7 @@ class NodeItem(QGraphicsItem):
         self.preview_label = ""
         self.progress: float | None = None  # 0-100 while running, when the node reports it
         self.formula: str | None = None  # field nodes: the expression they make (scene.update_formulas)
+        self.field_use = None  # field nodes: fields.FieldUse, where it is used (scene.update_field_layers)
         self._drag: dict[str, Any] | None = None  # number-field drag state
         self._editor: QGraphicsProxyWidget | None = None
         self._font = theme.ui_font(8.5)
@@ -362,6 +363,9 @@ class NodeItem(QGraphicsItem):
         if self.formula is not None:
             self.rows.append(Row("formula", None, y))
             y += theme.ROW_HEIGHT
+        if self.field_use is not None:
+            self.rows.append(Row("uses", None, y))
+            y += theme.ROW_HEIGHT - 6
         self.height = y + theme.BOTTOM_PAD
 
         mid_header = theme.HEADER_HEIGHT / 2
@@ -580,6 +584,20 @@ class NodeItem(QGraphicsItem):
             )
             return
 
+        if row.kind == "uses":
+            use = self.field_use
+            painter.setFont(self._font_small)
+            painter.setPen(theme.FIELD_WARN if use.missing else theme.NODE_TEXT_DIM)
+            inner = QRectF(pad + 6, row.y - 3, self.width - 2 * pad - 12, theme.ROW_HEIGHT - 6)
+            painter.drawText(
+                inner,
+                mid | int(Qt.AlignmentFlag.AlignLeft),
+                QFontMetricsF(self._font_small).elidedText(
+                    use.text(), Qt.TextElideMode.ElideRight, inner.width()
+                ),
+            )
+            return
+
         if row.kind == "advanced":
             n = sum(1 for r in self.rows if r.kind == "input" and r.sdef and r.sdef.meta.get("advanced"))
             arrow = "▾" if self.show_advanced else "▸"
@@ -780,6 +798,8 @@ class NodeItem(QGraphicsItem):
                 )
             elif self.node_type is not None:
                 tip = f"<b>{self.node_type.label}</b><br>{self.node_type.description or self.node_type.id}"
+        elif row is not None and row.kind == "uses" and self.field_use is not None:
+            tip = self.field_use.tooltip()
         elif row is not None and row.kind == "formula":
             tip = (
                 "<b>The expression this node makes</b> (evaluated per feature where it is used)<br><code>"

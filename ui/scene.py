@@ -288,6 +288,7 @@ class GraphScene(QGraphicsScene):
             if text != item.formula:
                 item.formula = text
                 item.relayout()
+        self.update_field_layers()
 
     def _sync_links(self) -> None:
         """Recreate link items so they attach to the (re-created) sockets."""
@@ -1357,12 +1358,12 @@ class GraphScene(QGraphicsScene):
         flat = nodegroups.flatten(self.root).graph
         for key in [k for k in self.schemas if k[0] not in flat.nodes]:
             del self.schemas[key]
+        self.update_field_layers()  # layers made by the run are known now
 
-    def downstream_layers(self, node_id: str) -> tuple[list, str | None]:
-        """Field nodes have no layer of their own: the layers of the node their expression is used
-        in (through other field nodes and reroutes). Also the node to preview when that layer is not
-        known yet (None: no such node)."""
-        seen, todo, pending = set(), [node_id], None
+    def _field_uses(self, node_id: str) -> list[tuple[str, list[str]]]:
+        """Every node a field node's expression ends up in (through other field nodes and
+        reroutes), with its layer inputs the expression is evaluated on: [(node id, input names)]."""
+        seen, todo, out = set(), [node_id], []
         while todo:
             nid = todo.pop(0)
             if nid in seen:
@@ -1381,22 +1382,90 @@ class GraphScene(QGraphicsScene):
                 except KeyError:
                     continue
                 names = [parent] if parent else [i.name for i in ttype.inputs if i.type in LAYER_SOCKET_TYPES]
-                for name in names:
-                    layers = self.upstream_layers(link.to_node, name)
-                    if layers:
-                        return layers, None
-                    links = self.graph.links_into(link.to_node, name)
-                    if links and pending is None:
-                        pending = links[0].from_node
+                if (link.to_node, names) not in out:
+                    out.append((link.to_node, names))
+        return out
+
+    def _use_layers(self, node_id: str, names: list[str], flat=None) -> list:
+        for name in names:
+            layers = self.upstream_layers(node_id, name, flat)
+            if layers:
+                return layers
+        return []
+
+    def downstream_layers(self, node_id: str) -> tuple[list, str | None]:
+        """Field nodes have no layer of their own: the layers of the node their expression is used
+        in (through other field nodes and reroutes). Also the node to preview when that layer is not
+        known yet (None: no such node)."""
+        pending = None
+        for target, names in self._field_uses(node_id):
+            layers = self._use_layers(target, names)
+            if layers:
+                return layers, None
+            for name in names:
+                links = self.graph.links_into(target, name)
+                if links and pending is None:
+                    pending = links[0].from_node
         return [], pending
 
-    def upstream_layers(self, node_id: str, input_name: str) -> list:
+    def _fields_named(self, node) -> list[str]:
+        """The field names a field node itself refers to (Attribute: its name; Expression: the
+        columns of its text)."""
+        if self.graph.links_into(node.id, "name") or self.graph.links_into(node.id, "expression"):
+            return []
+        if node.type_id == "qnodes.field_attribute":
+            name = str(node.values.get("name") or "")
+            return [name] if name else []
+        if node.type_id == "qnodes.field_expression":
+            from qgis.core import QgsExpression
+
+            text = fields._SLOT.sub("NULL", str(node.values.get("expression") or ""))
+            expr = QgsExpression(text)
+            if expr.hasParserError():
+                return []
+            return sorted(c for c in expr.referencedColumns() if c and not c.startswith("#!"))
+        return []
+
+    def update_field_layers(self) -> None:
+        """Field nodes show the layers their expression is used on, and warn about fields those
+        layers lack."""
+        items = [i for i in self.node_items.values() if i.node.type_id in fields.FIELD_TYPES]
+        if not items:
+            return
+        flat = nodegroups.flatten(self.root)
+        found: dict = {}
+        for item in items:
+            layers, unknown = [], 0
+            for target, names in self._field_uses(item.node.id):
+                key = (target, tuple(names))
+                if key not in found:
+                    found[key] = self._use_layers(target, names, flat)[:1]
+                if found[key]:
+                    layers += found[key]
+                else:
+                    unknown += 1
+            info = []
+            for layer in layers:
+                have = layer.fields().names() if hasattr(layer, "fields") else None
+                if (layer.name(), have) not in info:
+                    info.append((layer.name(), have))
+            use = fields.FieldUse(
+                layers=tuple(dict.fromkeys(n for n, _ in info)),
+                unknown=unknown,
+                missing=fields.find_missing(self._fields_named(item.node), info),
+            )
+            if use != item.field_use:
+                first = item.field_use is None
+                item.field_use = use
+                item.relayout() if first else item.update()
+
+    def upstream_layers(self, node_id: str, input_name: str, flat=None) -> list:
         """Layers connected to an input, for pickers: the project layer of a layer
         input node, or a preview of what the upstream node produced in the last run."""
         from ..qgis_nodes import schemas
 
         out = []
-        flat = nodegroups.flatten(self.root)
+        flat = flat or nodegroups.flatten(self.root)
         for link in self.graph.links_into(node_id, input_name):
             # through groups: the node that really makes it
             src_id, src_socket = flat.source(self.flat_id(link.from_node), link.from_socket)

@@ -684,6 +684,7 @@ QGIS diesen Ausdruck für jedes Objekt in einem Durchgang aus:</p>
   <li>Eingänge von Feld-Nodes nehmen einen getippten Wert, einen Number- / String- / Boolean-Node oder einen anderen Feld-Node (◆-Sockets).</li>
   <li>Feld-Nodes sind schnell: es entstehen keine Zwischenlayer, die ganze Kette läuft in dem Node, der sie verwendet.</li>
   <li>Maus über die ƒ-Zeile zeigt den ganzen Ausdruck. <code>…</code> steht für einen Wert, der erst nach einem Lauf bekannt ist (z. B. aus einer Gruppe).</li>
+  <li>Darunter nennt <b>on …</b> den Layer, auf dem der Ausdruck ausgewertet wird: den Layer, der in den Node geht, in dem die Kette endet. Ein Feld, das der Node nennt und das diesem Layer fehlt, erscheint orange, z. B. <code>⚠ no "popul" in Blocks</code>. Wird eine Kette in mehreren Nodes verwendet, stehen alle ihre Layer da, mit einer Warnung für jeden. Layer, die andere Nodes erzeugen, sind nach einem Vorschau-Lauf bekannt.</li>
 </ul>
 </section>
 
