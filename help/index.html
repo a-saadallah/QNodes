@@ -306,7 +306,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><td><span class="swatch" style="background:#6b4a1d"></span></td><td><b>Processing / GDAL</b> and <b>Remote Sensing</b> <span class="hex">#6b4a1d</span></td></tr>
   <tr><td><span class="swatch" style="background:#33507a"></span></td><td><b>Processing / PDAL</b> and <b>Point Cloud</b> <span class="hex">#33507a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
-  <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: command-line tools from node packs <span class="hex">#5a3a7a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: command-line tools from node packs, including WhiteboxTools <span class="hex">#5a3a7a</span></td></tr>
   <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node groups</b>: a group node, Group Input and Group Output (see <a href="#groups">Node groups</a>) <span class="hex">#2f5a2f</span></td></tr>
   <tr><td><span class="swatch" style="background:#4b437a"></span></td><td><b>Field nodes</b>: per-feature values that become one expression (see <a href="#field-nodes">Field nodes</a>) <span class="hex">#4b437a</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: math and helpers <span class="hex">#3c4a5e</span></td></tr>
@@ -769,9 +769,25 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
   <li>A tool whose path is not set fails with "setting … is not set". Set it, save, and run again.</li>
   <li><b>Add setting…</b> adds a path for your own node packs (the name used as <code>{config.NAME}</code> in the manifest);
     <b>Open node-pack folder</b> opens the folder for your own packs.</li>
-  <li>External tools are <b>manual</b> by default (▶ badge): they do not run live, only with Run preview, Run full or a badge click.</li>
+  <li>External tools are <b>manual</b> by default (▶ badge): they do not run live, only with Run preview, Run full or a badge click.
+    The WhiteboxTools nodes below are an exception: except for the LiDAR tools, they also run live.</li>
   <li>A tool that does not exist on your operating system shows as unavailable (red badge).</li>
   <li>The full format is described in <code>docs/node-packs.md</code> in the QNodes repository.</li>
+</ul>
+<h3>WhiteboxTools</h3>
+<p>QNodes comes with nodes for <b>WhiteboxTools</b>, a free program with hundreds of terrain, hydrology, LiDAR, image and GIS
+tools: fill or breach depressions, flow direction and accumulation, watersheds, stream networks, slope and curvature, LiDAR gridding
+and classification, filters, and more. Find them in <b>Add node › WhiteboxTools</b> (or search, e.g. "flow accumulation").</p>
+<ul>
+  <li><b>Set up once</b>: download WhiteboxTools from <code>whiteboxgeo.com</code> (free), unzip it anywhere, then in <b>⚙ Settings</b>
+    choose <i>WhiteboxTools program</i>: <code>whitebox_tools.exe</code> on Windows, <code>whitebox_tools</code> on Linux and macOS.</li>
+  <li>Hover an input on a node for WhiteboxTools' own description of it. Ticked options are passed to the tool, empty ones are left out.</li>
+  <li>Layers go to WhiteboxTools as GeoTIFF, shapefile or LAS/LAZ (converted when needed) and its results come back as layers.
+    Previews run on the sampled data, like other nodes.</li>
+  <li>Tools that change their input in WhiteboxTools (<i>Polygon Area</i>, <i>In Place Add</i>, …) work on a copy in QNodes:
+    the <b>Result</b> output is the changed copy, your data is never changed.</li>
+  <li>Tools that only print a result (<i>Raster Summary Stats</i>, …) have a <b>Report</b> text output; the text is also in the log.</li>
+  <li>Inputs marked "raster or number" (<i>Add</i>, <i>Multiply</i>, …) take a layer or a Number node.</li>
 </ul>
 </section>
 

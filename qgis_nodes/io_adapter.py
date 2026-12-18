@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 from qgis.core import QgsMapLayer, QgsPointCloudLayer, QgsRasterLayer, QgsVectorLayer
@@ -22,6 +23,22 @@ VECTOR_EXT = {
 }
 
 
+POINTCLOUD_EXT = {"las", "laz", "copc.laz", "e57", "ply"}
+
+
+def _formats_for(layer: QgsMapLayer, sdef: SocketDef) -> list[str]:
+    """The accepted formats that fit this kind of layer (an input may take rasters and
+    vectors: "format: [tif, shp]")."""
+    formats = [f.lower() for f in sdef.meta.get("format", [])]
+    if isinstance(layer, QgsVectorLayer):
+        fit = [f for f in formats if f in VECTOR_EXT]
+    elif isinstance(layer, QgsPointCloudLayer):
+        fit = [f for f in formats if f in POINTCLOUD_EXT]
+    else:
+        fit = [f for f in formats if f not in VECTOR_EXT and f not in POINTCLOUD_EXT]
+    return fit or formats
+
+
 def _file_of(layer: QgsMapLayer) -> str | None:
     path = layer.source().split("|")[0]
     return path if os.path.isfile(path) or os.path.isdir(path) else None
@@ -31,16 +48,26 @@ class QgisIOAdapter(IOAdapter):
     def to_file(self, value: Any, sdef: SocketDef, ctx: NodeContext) -> str:
         if not isinstance(value, QgsMapLayer):
             return super().to_file(value, sdef, ctx)
-        formats = [f.lower() for f in sdef.meta.get("format", [])]
+        formats = _formats_for(value, sdef)
         path = _file_of(value)
         # Use the file directly when the tool accepts its format...
         if path and (not formats or os.path.splitext(path)[1].lstrip(".").lower() in formats):
             return path
-        # ...otherwise convert to the first accepted format.
+        return self._convert(value, sdef, ctx, formats)
+
+    def copy_to_file(self, value: Any, sdef: SocketDef, ctx: NodeContext) -> str:
+        """A new file the tool may change (it never gets the user's own file)."""
+        if not isinstance(value, QgsMapLayer):
+            return super().copy_to_file(value, sdef, ctx)
+        return self._convert(value, sdef, ctx, _formats_for(value, sdef), unique=True)
+
+    def _convert(self, value: QgsMapLayer, sdef: SocketDef, ctx: NodeContext, formats, unique=False) -> str:
+        """The layer written to the first accepted format, in the temp folder."""
         if not formats:
             raise ManifestError(f"'{sdef.name}': layer is not file based and no format is declared")
         ext = formats[0]
-        out = os.path.join(ctx.temp_dir, f"{ctx.node_id}_{sdef.name}.{ext}")
+        tag = "_" + uuid.uuid4().hex[:8] if unique else ""
+        out = os.path.join(ctx.temp_dir, f"{ctx.node_id}_{sdef.name}{tag}.{ext}")
         import processing
 
         if isinstance(value, QgsVectorLayer):

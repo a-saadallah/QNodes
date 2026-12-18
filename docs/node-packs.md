@@ -46,11 +46,63 @@ version: 1                           # bump when behaviour changes (clears cache
   path separator (`{config.snap_home}/bin/gpt`) is shown as a folder, anything else as a program.
 - `inputs` / `outputs`: name → `{type, default, label, optional, format, min, max, choices}`.
   Types: `vector raster pointcloud mesh number integer bool string field crs extent file any`.
+  More input options:
+  - `description`: shown when hovering the input on the node.
+  - `flag: "--fix_flats"` (bool inputs): ticked passes the flag, unticked passes nothing. Use
+    `{name}` alone in the command. (Other bools are passed as `true` / `false`.)
+  - `multi: true` with `separator: ";"`: any number of layers, passed as one argument
+    (`a.tif;b.tif`).
+  - `accepts: [number, integer]` on a layer input: a Number node can be linked instead of a
+    layer (tools that take "a raster or a constant").
+  - `widget: field` with `parent: <layer input>`: pick a field name of that layer.
+  - `format: [tif, shp]` on an `any` input: a raster is passed as `.tif`, a vector as `.shp`.
+- Outputs with `copy_of: <input>`: for tools that **change their input file** (add a field,
+  edit cells). The tool gets a copy of the input, never the user's file, and the changed copy
+  is the output. No `format` needed.
 - Data outputs (`vector raster pointcloud mesh file`) need a `format`. QNodes chooses the
   output path; use `{name}` in the command where the tool expects it.
 - A `string` output receives the tool's console output.
 - `command`: argument template. It is split into arguments first and then filled in, so paths
-  with spaces are safe. Arguments that come out empty (unset optional inputs) are dropped.
+  with spaces are safe. An argument that uses an unset optional input is dropped whole, so
+  `--max_depth={max_depth}` disappears when Max depth is empty.
+
+## Pack files: many tools in one file
+
+A program with hundreds of tools fits in one JSON/YAML file. `defaults` holds what every tool
+shares; each entry in `tools` is a normal manifest and wins over the defaults:
+
+```json
+{
+  "format": "qnodes-pack",
+  "defaults": {"executable": "{config.whitebox_tools}", "progress_regex": "(\\d+)%"},
+  "tools": [
+    {"id": "whitebox.fill_depressions", "label": "Fill Depressions", "command": "--run=FillDepressions --dem={dem} --output={output}",
+     "inputs": {"dem": {"type": "raster", "format": ["tif"]}}, "outputs": {"output": {"type": "raster", "format": "tif"}}}
+  ]
+}
+```
+
+A broken tool in a pack file is reported on its own; the other tools still load.
+
+## WhiteboxTools
+
+`nodepacks/whitebox/whitebox_tools.json` holds all usable WhiteboxTools tools (473 of
+v2.4.0), in categories *WhiteboxTools / Hydrological Analysis*, *… / LiDAR Tools*, and so on.
+It is generated from the program itself:
+
+```
+python nodepacks/whitebox/make_pack.py <path to whitebox_tools[.exe]> [output.json]
+```
+
+Run it for another WhiteboxTools version and put the result in
+`<QGIS profile>/qnodes/nodepacks/whitebox/` to override the bundled pack. What the generator does:
+
+- Tools that change their input (Polygon Area, In Place Add, …) get a copy (`copy_of`).
+- Tools that only print a result (Raster Summary Stats, …) have a text output `report`.
+- LiDAR inputs are always required: without one, WhiteboxTools would process every file in
+  its working folder.
+- Tools that write next to their inputs, into folders or install things are left out.
+- LiDAR tools are manual (they only run on Run or a ▶ click); the others also run live.
 
 ## Data in and out
 

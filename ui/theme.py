@@ -57,6 +57,7 @@ HEADER_COLORS: list[tuple[str, QColor]] = [
     ("Point Cloud", QColor("#33507a")),
     ("Remote Sensing", QColor("#6b4a1d")),
     ("External", QColor("#5a3a7a")),
+    ("WhiteboxTools", QColor("#5a3a7a")),  # the WhiteboxTools node pack: external tools
     ("Processing / GDAL", QColor("#6b4a1d")),
     ("Processing / PDAL", QColor("#33507a")),
     ("Processing / GRASS", QColor("#4e5a2a")),

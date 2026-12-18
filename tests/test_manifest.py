@@ -147,3 +147,118 @@ def test_bundled_packs_declare_their_settings():
         settings["snap_home"].kind == "folder" and settings["snap_home"].label == "SNAP installation folder"
     )
     assert settings["cloudcompare_path"].kind == "file"
+
+
+# ---- node packs with many tools (WhiteboxTools) ------------------------------------------
+
+
+def test_pack_file_defaults_and_bad_tools(tmp_path):
+    from qnodes.core.manifest import load_manifests
+
+    pack = {
+        "format": "qnodes-pack",
+        "defaults": {"executable": "{config.tool}", "progress_regex": "(\\d+)%"},
+        "tools": [
+            {"id": "p.a", "command": "--run=A", "outputs": {"o": {"type": "string"}}},
+            {"id": "p.b", "command": "--run=B", "executable": "other"},
+            {"id": "p.bad", "command": "x", "outputs": {"o": {"type": "raster"}}},  # no format
+        ],
+    }
+    (tmp_path / "pack.json").write_text(json.dumps(pack))
+    found, errors = load_manifests(tmp_path / "pack.json")
+    assert [m.id for m in found] == ["p.a", "p.b"]
+    assert found[0].executable["linux"] == "{config.tool}" and found[0].progress_regex == "(\\d+)%"
+    assert found[1].executable["windows"] == "other"  # a tool's own value wins
+    assert len(errors) == 1 and "p.bad" in errors[0] and "needs a 'format'" in errors[0]
+    manifests, errors = discover_manifests(tmp_path)
+    assert len(manifests) == 2 and len(errors) == 1
+
+
+def test_switches_lists_and_unset_options():
+    m = parse_manifest(
+        {
+            **BASE,
+            "inputs": {
+                "dem": {"type": "raster", "format": ["tif"], "multi": True, "separator": ";"},
+                "fix": {"type": "bool", "flag": "--fix_flats", "default": True},
+                "inc": {"type": "number", "optional": True},
+                "verbose": {"type": "bool"},
+            },
+            "outputs": {"dst": {"type": "raster", "format": "tif"}},
+            "command": "--dem={dem} {fix} --inc={inc} --verbose={verbose} -o={dst}",
+            "executable": sys.executable,
+        }
+    )
+    args = build_command(
+        m, {"dem": "a.tif;b.tif", "fix": True, "inc": None, "verbose": False, "dst": "o.tif"}, {}
+    )
+    assert args[1:] == ["--dem=a.tif;b.tif", "--fix_flats", "--verbose=false", "-o=o.tif"]
+    args = build_command(m, {"dem": "a.tif", "fix": False, "inc": 0.5, "verbose": True, "dst": "o.tif"}, {})
+    assert args[1:] == ["--dem=a.tif", "--inc=0.5", "--verbose=true", "-o=o.tif"]
+    with pytest.raises(ManifestError, match="only for bool"):
+        parse_manifest({**BASE, "inputs": {"k": {"type": "integer", "flag": "--k"}}})
+    with pytest.raises(ManifestError, match="copy_of names no input"):
+        parse_manifest({**BASE, "outputs": {"r": {"type": "vector", "copy_of": "nope"}}})
+
+
+def test_copy_of_never_changes_the_input(tmp_path):
+    """A tool that edits its input file in place gets a copy; the copy is the output."""
+    script = tmp_path / "edit.py"
+    script.write_text(
+        "import sys, os\n"
+        "path = sys.argv[1].split('=', 1)[1]\n"
+        "values = sys.argv[2].split('=', 1)[1].split(';')\n"
+        "open(path, 'a').write(' edited ' + ' '.join(values))\n"
+        "base = os.path.splitext(path)[0]\n"
+        "open(base + '.dbf', 'a').write(' dbf too')\n"
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "roads.shp").write_text("shape")
+    (data / "roads.dbf").write_text("table")
+    m = parse_manifest(
+        {
+            "id": "t.edit",
+            "executable": sys.executable,
+            "inputs": {
+                "input": {"type": "vector", "format": ["shp"]},
+                "values": {"type": "raster", "format": ["tif"], "multi": True, "accepts": ["number"]},
+            },
+            "outputs": {"result": {"type": "vector", "copy_of": "input"}},
+            "command": f"{json.dumps(str(script))} --input={{input}} --values={{values}}",
+        }
+    )
+    reg = NodeRegistry()
+    reg.register(make_node_type(m))
+    g = Graph(reg)
+    g.add_node("t.edit", id="e", values={"input": str(data / "roads.shp"), "values": [2.5, "b.tif"]})
+    work = tmp_path / "work"
+    work.mkdir()
+    r = Engine(reg, temp_dir=str(work)).evaluate(g, mode=RunMode.FULL, sampling=SamplingSettings())
+    assert r["e"].status == Status.OK, r["e"].error
+    out = Path(r["e"].outputs["result"])
+    assert out.parent == work and out.read_text() == "shape edited 2.5 b.tif"
+    assert out.with_suffix(".dbf").read_text() == "table dbf too"  # the shapefile's other files came along
+    assert (data / "roads.shp").read_text() == "shape" and (data / "roads.dbf").read_text() == "table"
+
+
+def test_whitebox_pack():
+    manifests, errors = discover_manifests(ROOT / "nodepacks" / "whitebox")
+    assert errors == []
+    ids = {m.id for m in manifests}
+    assert len(manifests) > 400 and len(ids) == len(manifests)
+    assert {"whitebox.fill_depressions", "whitebox.d8_flow_accumulation", "whitebox.polygon_area"} <= ids
+    for m in manifests:
+        assert m.id.startswith("whitebox.") and m.category.startswith("WhiteboxTools / ")
+        assert m.executable == {p: "{config.whitebox_tools}" for p in ("windows", "linux", "macos")}
+        assert m.outputs, m.id
+        for i in m.inputs:  # lidar tools never run in batch mode on a whole folder
+            if i.type.value == "pointcloud":
+                assert not i.optional, m.id
+    fill = next(m for m in manifests if m.id == "whitebox.fill_depressions")
+    args = build_command(
+        fill, {"dem": "a.tif", "output": "b.tif", "fix_flats": True}, {"whitebox_tools": sys.executable}
+    )
+    assert args[1:] == ["--run=FillDepressions", "-v", "--dem=a.tif", "--output=b.tif", "--fix_flats"]
+    area = next(m for m in manifests if m.id == "whitebox.polygon_area")
+    assert area.outputs[0].meta["copy_of"] == "input"

@@ -38,6 +38,16 @@ def _mode(name: str):
     return getattr(getattr(QgsFileWidget, "StorageMode", QgsFileWidget), name)
 
 
+def used_by_text(tools, plain: bool = False, shown: int = 4) -> str:
+    """'A, B, C' or 'A, B, C, D and 469 more' (a node pack can have hundreds of tools)."""
+    labels = list(tools) if plain else [m.label for m in tools]
+    if not labels:
+        return "not used by any installed tool"
+    if len(labels) <= shown + 1:
+        return ", ".join(labels)
+    return ", ".join(labels[:shown]) + f" and {len(labels) - shown} more"
+
+
 class _Row:
     def __init__(self, setting: ToolSetting, value: str) -> None:
         self.setting = setting
@@ -63,7 +73,7 @@ class SettingsDialog(QDialog):
         from .graphbar import plugin_icon
 
         self.setWindowIcon(plugin_icon())
-        self.resize(780, 560)
+        self.resize(780, 680)
         self.manifests = list(getattr(registry, "manifests", {}).values())
         self.user_packs_dir = user_packs_dir
         self.rows: dict[str, _Row] = {}
@@ -71,7 +81,7 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         title = QLabel("<b style='font-size:13pt'>External tools</b>")
         intro = QLabel(
-            "Where the programs used by node packs are installed (SNAP, CloudCompare, …). "
+            "Where the programs used by node packs are installed (WhiteboxTools, SNAP, CloudCompare, …). "
             "These paths stay on this computer: they are never saved in graphs or projects. "
             "A tool that is not set shows a red badge with “not set” when it runs."
         )
@@ -92,6 +102,7 @@ class SettingsDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self.grid_host)
+        scroll.setMinimumHeight(230)  # about three tools visible without scrolling
         layout.addWidget(scroll, 1)
 
         saved = tool_config()
@@ -181,7 +192,7 @@ class SettingsDialog(QDialog):
         row = _Row(setting, value)
         name = QLabel(f"<b>{setting.label}</b>")
         name.setToolTip(f"Setting name: {setting.name}  (used as {{config.{setting.name}}})")
-        used = ", ".join(m.label for m in setting.used_by) or "not used by any installed tool"
+        used = used_by_text(setting.used_by)
         details = QLabel(f"{setting.description + '<br>' if setting.description else ''}Used by: {used}")
         details.setWordWrap(True)
         details.setStyleSheet(f"color: {DIM_COLOR};")
@@ -207,13 +218,15 @@ class SettingsDialog(QDialog):
             exists = os.path.isdir(row.value) if row.setting.kind == "folder" else os.path.isfile(row.value)
             return exists, "found" if exists else "not found"
         config = self.values()
-        problems = []
+        problems: dict[str, list[str]] = {}  # message -> tools (a pack's tools share one program)
         for m in row.setting.used_by:
             ok, msg = tool_status(m, config)
             if not ok:
-                problems.append(f"{m.label}: {msg}")
+                problems.setdefault(msg, []).append(m.label)
         if problems:
-            return False, "\n".join(problems)
+            return False, "\n".join(
+                f"{used_by_text(labels, plain=True)}: {msg}" for msg, labels in problems.items()
+            )
         return True, "found"
 
     def _refresh(self, row: _Row) -> None:

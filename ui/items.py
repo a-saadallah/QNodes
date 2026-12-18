@@ -808,6 +808,8 @@ class NodeItem(QGraphicsItem):
             )
         elif row is not None and row.sdef is not None:
             tip = f"{row.sdef.display_name} ({row.sdef.type.value})"
+            if row.sdef.meta.get("description"):
+                tip += "<br>" + html.escape(str(row.sdef.meta["description"]))
             if (
                 self.has_field(row)
                 and row.sdef.type in (T.NUMBER, T.INTEGER)

@@ -310,7 +310,7 @@ keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf
   <tr><td><span class="swatch" style="background:#6b4a1d"></span></td><td><b>Processing / GDAL</b> und <b>Remote Sensing</b> (Fernerkundung) <span class="hex">#6b4a1d</span></td></tr>
   <tr><td><span class="swatch" style="background:#33507a"></span></td><td><b>Processing / PDAL</b> und <b>Point Cloud</b> (Punktwolken) <span class="hex">#33507a</span></td></tr>
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
-  <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: Kommandozeilen-Programme aus Node-Packs <span class="hex">#5a3a7a</span></td></tr>
+  <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: Kommandozeilen-Programme aus Node-Packs, auch WhiteboxTools <span class="hex">#5a3a7a</span></td></tr>
   <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node-Gruppen</b>: ein Gruppen-Node, Group Input und Group Output (siehe <a href="#groups">Node-Gruppen</a>) <span class="hex">#2f5a2f</span></td></tr>
   <tr><td><span class="swatch" style="background:#4b437a"></span></td><td><b>Feld-Nodes</b>: Werte pro Objekt, die zu einem Ausdruck werden (siehe <a href="#field-nodes">Feld-Nodes</a>) <span class="hex">#4b437a</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: Mathematik und Hilfsmittel <span class="hex">#3c4a5e</span></td></tr>
@@ -777,9 +777,27 @@ kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms bes
   <li>Ein Werkzeug ohne eingestellten Pfad schlägt mit „setting … is not set“ fehl. Pfad einstellen, speichern, erneut ausführen.</li>
   <li><b>Add setting…</b> fügt einen Pfad für eigene Node-Packs hinzu (der Name, der im Manifest als <code>{config.NAME}</code> steht);
     <b>Open node-pack folder</b> öffnet den Ordner für eigene Packs.</li>
-  <li>Externe Programme sind standardmäßig <b>manuell</b> (▶-Symbol): Sie laufen nicht live, nur mit Run preview, Run full oder einem Klick auf das Symbol.</li>
+  <li>Externe Programme sind standardmäßig <b>manuell</b> (▶-Symbol): Sie laufen nicht live, nur mit Run preview, Run full oder einem Klick auf das Symbol.
+    Ausnahme sind die WhiteboxTools-Nodes unten: Außer den LiDAR-Werkzeugen laufen sie auch live.</li>
   <li>Ein Werkzeug, das es für euer Betriebssystem nicht gibt, wird als nicht verfügbar angezeigt (rotes Symbol).</li>
   <li>Das vollständige Format ist in <code>docs/node-packs.md</code> im QNodes-Repository beschrieben (englisch).</li>
+</ul>
+<h3>WhiteboxTools</h3>
+<p>QNodes bringt Nodes für <b>WhiteboxTools</b> mit, ein kostenloses Programm mit Hunderten Werkzeugen für Gelände, Hydrologie, LiDAR,
+Bilder und GIS: Senken füllen oder durchbrechen, Fließrichtung und Abflussakkumulation, Einzugsgebiete, Gewässernetze, Neigung und
+Krümmung, LiDAR-Raster und -Klassifizierung, Filter und mehr. Ihr findet sie unter <b>Add node › WhiteboxTools</b> (oder per Suche,
+z. B. „flow accumulation“).</p>
+<ul>
+  <li><b>Einmal einrichten</b>: WhiteboxTools von <code>whiteboxgeo.com</code> herunterladen (kostenlos), irgendwo entpacken, dann in
+    <b>⚙ Einstellungen</b> unter <i>WhiteboxTools program</i> auswählen: <code>whitebox_tools.exe</code> unter Windows,
+    <code>whitebox_tools</code> unter Linux und macOS.</li>
+  <li>Maus über einen Eingang am Node zeigt die Beschreibung von WhiteboxTools. Angehakte Optionen gehen an das Werkzeug, leere werden weggelassen.</li>
+  <li>Layer gehen als GeoTIFF, Shapefile oder LAS/LAZ an WhiteboxTools (bei Bedarf umgewandelt), die Ergebnisse kommen als Layer zurück.
+    Vorschauen laufen wie bei anderen Nodes auf der Stichprobe.</li>
+  <li>Werkzeuge, die in WhiteboxTools ihren Eingang ändern (<i>Polygon Area</i>, <i>In Place Add</i>, …), arbeiten in QNodes auf einer Kopie:
+    Der Ausgang <b>Result</b> ist die geänderte Kopie, eure Daten werden nie geändert.</li>
+  <li>Werkzeuge, die nur ein Ergebnis ausgeben (<i>Raster Summary Stats</i>, …), haben einen Text-Ausgang <b>Report</b>; der Text steht auch im Log.</li>
+  <li>Eingänge mit „raster or number“ (<i>Add</i>, <i>Multiply</i>, …) nehmen einen Layer oder einen Number-Node.</li>
 </ul>
 </section>
 

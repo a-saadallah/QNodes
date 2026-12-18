@@ -1332,9 +1332,15 @@ class QNodesDock(QDockWidget):
         if self.task is not None:
             self.task.waitForFinished(5000)
             self.task = None
-        runtime.dispose(self.engine)
         for tab in self.tabs:
             tab.scene.schemas.clear()  # preview layers must go before QGIS shuts down
+            # Run results hold every node's output layers: let them go now too, not when
+            # Python cleans up after QGIS (a file layer freed then can crash QGIS 3).
+            runtime.reclaim(
+                runtime.layers_in_value([o for r in tab.scene.results.values() for o in r.outputs.values()])
+            )
+            tab.scene.results = {}
+        runtime.dispose(self.engine)
 
     def _finished(self, task: GraphTask) -> None:
         runtime.free_resources(task.resources)

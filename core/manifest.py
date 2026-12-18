@@ -17,6 +17,7 @@ import os
 import re
 import shlex
 import shutil
+import string
 import subprocess
 import uuid
 from dataclasses import dataclass, field
@@ -53,6 +54,20 @@ class IOAdapter:
 
     def from_file(self, path: str, sdef: SocketDef, ctx: NodeContext) -> Any:
         return path
+
+    def copy_to_file(self, value: Any, sdef: SocketDef, ctx: NodeContext) -> str:
+        """A new file the tool may change (outputs with `copy_of`): the input's file and the
+        files beside it with the same name (a shapefile's .dbf, .shx, .prj, ...)."""
+        src = self.to_file(value, sdef, ctx)
+        stem, ext = os.path.splitext(os.path.basename(src))
+        tag = uuid.uuid4().hex[:8]
+        folder = os.path.dirname(src)
+        for name in os.listdir(folder or "."):
+            other_stem, other_ext = os.path.splitext(name)
+            if other_stem == stem:
+                target = os.path.join(ctx.temp_dir, f"{stem}_{tag}{other_ext}")
+                shutil.copy2(os.path.join(folder, name), target)
+        return os.path.join(ctx.temp_dir, f"{stem}_{tag}{ext}")
 
 
 @dataclass
@@ -116,9 +131,16 @@ def parse_manifest(data: dict[str, Any], path: str | None = None) -> ToolManifes
     names = [s.name for s in inputs + outputs]
     if len(names) != len(set(names)):
         raise ManifestError("input and output names must be unique")
+    input_names = {i.name for i in inputs}
     for o in outputs:
-        if o.type in DATA_TYPES and not o.meta.get("format"):
+        source = o.meta.get("copy_of")
+        if source is not None and source not in input_names:
+            raise ManifestError(f"output '{o.name}': copy_of names no input ('{source}')")
+        if o.type in DATA_TYPES and not o.meta.get("format") and source is None:
             raise ManifestError(f"output '{o.name}' needs a 'format'")
+    for i in inputs:
+        if i.meta.get("flag") is not None and i.type != SocketType.BOOL:
+            raise ManifestError(f"input '{i.name}': 'flag' is only for bool inputs")
 
     return ToolManifest(
         id=data["id"],
@@ -155,20 +177,53 @@ def _parse_settings(raw: Any) -> dict[str, dict[str, str]]:
     return out
 
 
-def load_manifest(path: str | Path) -> ToolManifest:
-    path = Path(path)
+PACK_FORMAT = "qnodes-pack"
+
+
+def _read_data(path: Path) -> Any:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() in (".yaml", ".yml"):
         try:
             import yaml  # bundled with QGIS on all platforms
         except ImportError as exc:
             raise ManifestError("PyYAML is needed for .yaml manifests") from exc
-        data = yaml.safe_load(text)
-    else:
-        data = json.loads(text)
+        return yaml.safe_load(text)
+    return json.loads(text)
+
+
+def load_manifest(path: str | Path) -> ToolManifest:
+    path = Path(path)
+    data = _read_data(path)
     if not isinstance(data, dict):
         raise ManifestError(f"{path}: manifest must be a mapping")
+    if data.get("format") == PACK_FORMAT:
+        raise ManifestError(f"{path}: a pack file with several tools (use load_manifests)")
     return parse_manifest(data, str(path))
+
+
+def load_manifests(path: str | Path) -> tuple[list[ToolManifest], list[str]]:
+    """The tools of one file: a single manifest, or a pack file
+    ``{format: qnodes-pack, defaults: {...}, tools: [{...}, ...]}`` whose tools take the
+    defaults (executable, settings, progress_regex, ...) for every key they do not set."""
+    path = Path(path)
+    data = _read_data(path)
+    if not isinstance(data, dict):
+        raise ManifestError(f"{path}: manifest must be a mapping")
+    if data.get("format") != PACK_FORMAT:
+        return [parse_manifest(data, str(path))], []
+    defaults = data.get("defaults") or {}
+    tools = data.get("tools")
+    if not isinstance(defaults, dict) or not isinstance(tools, list):
+        raise ManifestError(f"{path}: a pack file needs 'tools' (a list) and optional 'defaults' (a mapping)")
+    found, errors = [], []
+    for n, tool in enumerate(tools):
+        try:
+            if not isinstance(tool, dict):
+                raise ManifestError("must be a mapping")
+            found.append(parse_manifest({**defaults, **tool}, str(path)))
+        except (ManifestError, ValueError, TypeError) as exc:
+            errors.append(f"{path} (tool {tool.get('id', n) if isinstance(tool, dict) else n}): {exc}")
+    return found, errors
 
 
 def discover_manifests(folder: str | Path) -> tuple[list[ToolManifest], list[str]]:
@@ -182,9 +237,12 @@ def discover_manifests(folder: str | Path) -> tuple[list[ToolManifest], list[str
     for p in sorted(Path(folder).rglob("*")):
         if p.suffix.lower() in (".yaml", ".yml", ".json") and p.is_file():
             try:
-                found.append(load_manifest(p))
+                tools, problems = load_manifests(p)
             except (ManifestError, ValueError, OSError) as exc:
                 errors.append(f"{p}: {exc}")
+                continue
+            found += tools
+            errors += problems
     return found, errors
 
 
@@ -282,13 +340,29 @@ def build_command(
     The template is split into arguments *before* substitution, so a value
     with spaces (a path) always stays a single argument.
     """
-    ns = {k: ("" if v is None else v) for k, v in values.items()}
+    flags = {s.name: s.meta["flag"] for s in manifest.inputs if s.meta.get("flag") is not None}
+    ns: dict[str, Any] = {}
+    for k, v in values.items():
+        if k in flags:  # a switch: its flag when on, nothing when off
+            v = flags[k] if v else None
+        elif isinstance(v, bool):
+            v = "true" if v else "false"
+        elif isinstance(v, (list, tuple)):
+            v = None if not v else v
+        ns[k] = "" if v is None else v
+    for sdef in manifest.inputs + manifest.outputs:
+        ns.setdefault(sdef.name, "")  # declared but not given: unset
     ns["config"] = _Config(**config)
-    try:
-        args = [tok.format(**ns) for tok in shlex.split(manifest.command)]
-    except KeyError as exc:
-        raise ManifestError(f"command uses unknown placeholder {exc}") from None
-    args = [a for a in args if a != ""]  # empty optional values drop out
+    args = []
+    for tok in shlex.split(manifest.command):
+        names = [f.split(".")[0].split("[")[0] for _, f, _, _ in string.Formatter().parse(tok) if f]
+        if any(n != "config" and ns.get(n, None) == "" for n in names):
+            continue  # an argument with an unset optional value drops out entirely (`--x={x}`)
+        try:
+            args.append(tok.format(**ns))
+        except KeyError as exc:
+            raise ManifestError(f"command uses unknown placeholder {exc}") from None
+    args = [a for a in args if a != ""]
     return [resolve_executable(manifest, config, platform), *args]
 
 
@@ -425,26 +499,60 @@ def run_command(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> st
 
 
 def _remove_files(paths) -> None:
+    """Delete half-written results, with the files a tool writes beside them (a shapefile's
+    .dbf, .shx, ...: same name, other extension). Result names are unique per run."""
     for p in paths:
-        try:
-            if os.path.isdir(p):
-                shutil.rmtree(p, ignore_errors=True)
-            elif os.path.exists(p):
-                os.remove(p)
-        except OSError:
-            pass
+        stem = os.path.splitext(os.path.basename(p))[0]
+        folder = os.path.dirname(p)
+        beside = (
+            [os.path.join(folder, n) for n in os.listdir(folder or ".") if os.path.splitext(n)[0] == stem]
+            if os.path.isdir(folder or ".")
+            else []
+        )
+        for q in {p, *beside}:
+            try:
+                if os.path.isdir(q):
+                    shutil.rmtree(q, ignore_errors=True)
+                elif os.path.exists(q):
+                    os.remove(q)
+            except OSError:
+                pass
 
 
 def make_node_type(manifest: ToolManifest, io: IOAdapter | None = None) -> NodeType:
     io = io or IOAdapter()
 
+    by_name = {s.name: s for s in manifest.inputs}
+
+    def one_file(v: Any, sdef: SocketDef, ctx: NodeContext) -> Any:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return repr(v)  # an input that takes a file or a number (meta accepts: number)
+        return io.to_file(v, sdef, ctx)
+
     def compute(ctx: NodeContext, inputs: dict[str, Any]) -> dict[str, Any]:
         values: dict[str, Any] = {}
+        copies = {s.meta["copy_of"]: s for s in manifest.outputs if s.meta.get("copy_of")}
         for sdef in manifest.inputs:
             v = inputs.get(sdef.name)
-            values[sdef.name] = io.to_file(v, sdef, ctx) if (v is not None and sdef.type in DATA_TYPES) else v
+            if v is None or not (sdef.type in DATA_TYPES or sdef.meta.get("format")):
+                values[sdef.name] = v
+            elif sdef.name in copies:
+                values[sdef.name] = None  # set below, as a copy
+            elif isinstance(v, (list, tuple)):
+                files = [one_file(x, sdef, ctx) for x in v if x is not None]
+                values[sdef.name] = str(sdef.meta.get("separator", ";")).join(files) if files else None
+            else:
+                values[sdef.name] = one_file(v, sdef, ctx)
         out_paths: dict[str, str] = {}
+        for name, out in copies.items():
+            v = inputs.get(name)
+            if v is None:
+                raise ManifestError(f"{manifest.label}: '{by_name[name].display_name}' is not set")
+            # The tool changes this file: give it a copy, never the user's data.
+            values[name] = out_paths[out.name] = io.copy_to_file(v, by_name[name], ctx)
         for sdef in manifest.outputs:
+            if sdef.name in out_paths:
+                continue
             if sdef.type in DATA_TYPES:
                 ext = sdef.meta["format"][0]
                 # A fresh name per run: an earlier (cached) result keeps its file intact.

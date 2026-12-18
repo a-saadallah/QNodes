@@ -213,7 +213,10 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Manifest format, per-OS executables, safe command building, output streaming
 - [x] Settings dialog for tool paths
 - [x] Trust prompt for graphs from projects and files (external tools, in-place edits, databases, downloads, Python)
-- [ ] Node packs: WhiteboxTools, PDAL CLI, GDAL extras, CloudCompare
+- [x] Pack files with many tools (`format: qnodes-pack`), switches, multi-file inputs, layer-or-number inputs,
+      `copy_of` outputs for tools that change their input
+- [x] WhiteboxTools pack: 473 tools generated from the program (`nodepacks/whitebox/make_pack.py`)
+- [ ] Node packs: PDAL CLI, GDAL extras, CloudCompare (beyond the example)
 
 **Phase 4: remote sensing and isolation**
 - [ ] SNAP pack + gpt graph compilation (one example manifest so far: `nodepacks/snap`)
