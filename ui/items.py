@@ -14,6 +14,7 @@ from qgis.PyQt.QtCore import QLineF, QPointF, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 from qgis.PyQt.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QLineEdit
 
+from ..core import pdalpipe
 from ..core.registry import NodeType
 from ..core.sockets import SocketDef, SocketType
 from ..core.values import coerce, drag_step, format_value
@@ -315,6 +316,10 @@ class NodeItem(QGraphicsItem):
                 w = max(w, fm.horizontalAdvance(s.display_name) + extra)
         return max(theme.NODE_WIDTH, min(w, theme.NODE_WIDTH_MAX))
 
+    def _formula_icon(self) -> str:
+        """ƒ for a field node's expression, ⛓ for a PDAL pipeline node's stages."""
+        return "⛓" if self.node.type_id in pdalpipe.PIPELINE_IDS else "ƒ"
+
     def relayout(self) -> None:
         """Recompute rows and socket positions (after any structural change)."""
         self.prepareGeometryChange()
@@ -577,11 +582,13 @@ class NodeItem(QGraphicsItem):
             painter.setPen(theme.NODE_TEXT_DIM)
             fm_small = QFontMetricsF(self._font_small)
             inner = rect.adjusted(6, 0, -6, 0)
-            painter.drawText(
-                inner,
-                mid | int(Qt.AlignmentFlag.AlignLeft),
-                fm_small.elidedText("ƒ  " + (self.formula or ""), Qt.TextElideMode.ElideRight, inner.width()),
+            icon = self._formula_icon() + "  "
+            # a pipeline keeps its newest steps in view, an expression its start
+            elide = Qt.TextElideMode.ElideRight if icon.startswith("ƒ") else Qt.TextElideMode.ElideLeft
+            text = fm_small.elidedText(
+                self.formula or "", elide, inner.width() - fm_small.horizontalAdvance(icon)
             )
+            painter.drawText(inner, mid | int(Qt.AlignmentFlag.AlignLeft), icon + text)
             return
 
         if row.kind == "uses":
@@ -800,6 +807,13 @@ class NodeItem(QGraphicsItem):
                 tip = f"<b>{self.node_type.label}</b><br>{self.node_type.description or self.node_type.id}"
         elif row is not None and row.kind == "uses" and self.field_use is not None:
             tip = self.field_use.tooltip()
+        elif row is not None and row.kind == "formula" and self._formula_icon() != "ƒ":
+            tip = (
+                "<b>The PDAL pipeline up to this node</b> (runs in one go at the → Point cloud "
+                "or → Raster node)<br><code>"
+                + html.escape(self.formula or "")
+                + "</code><br>… = not linked yet, or only known after a run"
+            )
         elif row is not None and row.kind == "formula":
             tip = (
                 "<b>The expression this node makes</b> (evaluated per feature where it is used)<br><code>"

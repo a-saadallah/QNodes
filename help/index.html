@@ -344,6 +344,7 @@ sockets that fit. While you drag a link, sockets that do not fit are dimmed.</p>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d6c27a" stroke="#101010" stroke-width="1.2"/></svg></td><td>CRS <span class="hex">#d6c27a</span></td><td>A coordinate reference system.</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d67ab8" stroke="#101010" stroke-width="1.2"/></svg></td><td>Extent <span class="hex">#d67ab8</span></td><td>A rectangle (area of interest).</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d9d9d9" stroke="#101010" stroke-width="1.2"/></svg></td><td>File <span class="hex">#d9d9d9</span></td><td>A file or folder path.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#a7c4ff" stroke="#101010" stroke-width="1.2"/></svg></td><td>PDAL pipeline <span class="hex">#a7c4ff</span></td><td>Point cloud steps not run yet (see <a href="#pdal-pipeline">PDAL pipelines</a>). A point cloud links straight into it.</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#ffffff" stroke="#101010" stroke-width="1.2"/></svg></td><td>Any <span class="hex">#ffffff</span></td><td>Anything (e.g. the Viewer's input).</td></tr>
 </table>
 
@@ -358,6 +359,7 @@ sockets that fit. While you drag a link, sockets that do not fit are dimmed.</p>
 </table>
 <div class="note"><b>Automatic conversions</b> Some types connect without an extra node: an integer into a number,
 and any layer into an <b>Extent</b> input (uses the layer's extent) or a <b>CRS</b> input (uses the layer's CRS).
+A point cloud links into a <b>PDAL pipeline</b> input.
 Some inputs also accept other types; hover a socket to see what it accepts.</div>
 
 <h3>Links</h3>
@@ -794,6 +796,28 @@ and classification, filters, and more. Find them in <b>Add node › WhiteboxTool
   <li>Tools that only print a result (<i>Raster Summary Stats</i>, …) have a <b>Report</b> text output; the text is also in the log.</li>
   <li>Inputs marked "raster or number" (<i>Add</i>, <i>Multiply</i>, …) take a layer or a Number node.</li>
 </ul>
+<h3 id="pdal-pipeline">PDAL pipelines (point clouds)</h3>
+<p>The nodes in <b>Add node › Point Cloud / PDAL pipeline</b> clean, classify and grid point clouds with <b>PDAL</b>, which comes with QGIS.
+Like field nodes, the steps do not run on their own: each adds a stage to a <b>pipeline</b> (light blue sockets), and the node at the end runs
+the whole chain at once, so the points are read and written only one time.</p>
+<table>
+  <tr><th style="width:170px">Node</th><th>Does</th></tr>
+  <tr><td><b>Remove outliers</b></td><td>Finds noise points (statistical or radius test) and removes them, or only marks them as class 7.</td></tr>
+  <tr><td><b>Classify ground (SMRF)</b></td><td>Marks ground points as class 2. Tick <i>Only ground</i> to keep only those (for a DTM).</td></tr>
+  <tr><td><b>Keep classes</b></td><td>Keeps or drops classes, e.g. <code>2, 6</code> or <code>3-5</code> (2 ground, 3-5 vegetation, 6 building, 7 noise, 9 water).</td></tr>
+  <tr><td><b>Filter by range</b> · <b>Filter by expression</b></td><td>Keeps points by value: <code>Z[0:50]</code>, <code>Intensity[100:]</code>, or <code>Z &gt; 0 &amp;&amp; Classification != 7</code>.</td></tr>
+  <tr><td><b>Thin points</b></td><td>Fewer points with an even spacing (Poisson radius or one per voxel).</td></tr>
+  <tr><td><b>Height above ground</b></td><td>Adds the height above the nearest ground points; <i>Replace Z</i> uses it as Z (canopy height).</td></tr>
+  <tr><td><b>Reproject points</b> · <b>Crop to extent</b> · <b>Assign values</b></td><td>Another CRS; only the points inside an extent (link a layer to use its extent); set values, e.g. <code>Classification = 7 WHERE Z &lt; 0</code>.</td></tr>
+  <tr><td><b>PDAL filter</b></td><td>Any other PDAL filter by name with its options as JSON, e.g. <code>filters.elm</code>.</td></tr>
+  <tr><td><b>Pipeline → Point cloud</b></td><td>Runs the pipeline and writes a COPC point cloud.</td></tr>
+  <tr><td><b>Pipeline → Raster</b></td><td>Runs the pipeline and grids the points into a GeoTIFF: cell size, statistic (mean, min, max, idw, count, stdev) and value (Z, Intensity, …). Ground only + min or idw gives a DTM.</td></tr>
+</table>
+<ul>
+  <li>Link a <b>Point Cloud Layer</b> straight into the first step. Each step shows the chain so far at its bottom (⛓ points → outliers → ground only); hover it for the full text.</li>
+  <li>Previews run on the sampled points, like other nodes, and update live.</li>
+  <li>QNodes uses the <code>pdal</code> program that comes with QGIS. If it is not found (some Linux installs), install PDAL and choose it in <b>⚙ Settings › PDAL program</b>.</li>
+</ul>
 </section>
 
 <!-- ======================================================================= -->
@@ -881,6 +905,9 @@ preview of that part of the graph; click again when it has finished.</p>
 Statistics, counts and anything that depends on neighbours can differ. Use Run full for final results.</p>
 <h3>Raster calculator expressions</h3>
 <p>Layers keep their names in previews, so expressions like <code>"dem@1" * 2</code> work in both preview and full runs.</p>
+<h3>"QGIS is still indexing the point cloud"</h3>
+<p>After you add a LAS/LAZ file, QGIS writes an index next to it (<code>.copc.laz</code>, progress in the status bar). QNodes waits for it
+and runs again by itself when it is done.</p>
 </section>
 
 <!-- ======================================================================= -->

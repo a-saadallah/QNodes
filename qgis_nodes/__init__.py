@@ -9,7 +9,7 @@ from qgis.core import QgsApplication, QgsMessageLog
 from ..core import builtin_nodes, fields
 from ..core.manifest import discover_manifests, make_node_type
 from ..core.registry import NodeRegistry
-from . import group_library, io_nodes, processing_nodes, python_nodes, quick_styles, style_nodes
+from . import group_library, io_nodes, pdal_nodes, processing_nodes, python_nodes, quick_styles, style_nodes
 from .io_adapter import QgisIOAdapter
 
 LOG_TAG = "QNodes"
@@ -28,6 +28,7 @@ def build_registry() -> NodeRegistry:
     io_nodes.register(registry)
     style_nodes.register(registry)
     quick_styles.register(registry)
+    pdal_nodes.register(registry)  # point cloud stages run as one PDAL pipeline
     registry.output_sampler = io_nodes.sample_outputs  # previews of data made by a node (random points)
     added, skipped = processing_nodes.register(registry)
     QgsMessageLog.logMessage(f"{added} Processing algorithms available as nodes ({skipped} skipped)", LOG_TAG)

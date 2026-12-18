@@ -135,6 +135,10 @@ class QNodesDock(QDockWidget):
         self.viewer_keys: dict[tuple[str, str], str] = {}
         self.last_preview_seconds: float | None = None
         self.tabs: list[GraphTab] = []
+        self._waiting_for_index: dict[str, tuple] = {}  # point cloud layer id -> run to start after indexing
+        self._index_timer = QTimer(self)
+        self._index_timer.setInterval(500)
+        self._index_timer.timeout.connect(self._check_indexing)
         self.active: GraphTab | None = None
         self._switching = False
         self._unseen_errors = 0
@@ -941,6 +945,7 @@ class QNodesDock(QDockWidget):
         self.engine.config = tool_config()
         sampling = self.sampling()
         resources = runtime.prepare_resources(graph, order)  # main thread: copies of project layers
+        self._run_after_indexing(tab, resources, mode, targets)
         task = GraphTask(
             self.engine,
             graph.to_dict(),
@@ -971,6 +976,27 @@ class QNodesDock(QDockWidget):
         self._clock.start()
         self._set_state("running", self._running_text(task))
         QgsApplication.taskManager().addTask(task)
+
+    def _run_after_indexing(self, tab: GraphTab, resources: dict, mode: RunMode, targets) -> None:
+        """Point clouds QGIS is still indexing are not read (their input node says so).
+        Run again by itself when the indexing is done (checked by a timer: the indexing
+        reports from its own thread)."""
+        for ref in resources.get(runtime.INDEXING_KEY) or {}:
+            self._waiting_for_index[ref] = (tab, mode, targets)
+        if self._waiting_for_index and not self._index_timer.isActive():
+            self._index_timer.start()
+
+    def _check_indexing(self) -> None:
+        project = QgsProject.instance()
+        for ref, (tab, mode, targets) in list(self._waiting_for_index.items()):
+            layer = project.mapLayer(ref)
+            if layer is not None and runtime.still_indexing(layer):
+                continue
+            del self._waiting_for_index[ref]
+            if layer is not None and tab in self.tabs:
+                self.run(mode, targets, tab)
+        if not self._waiting_for_index:
+            self._index_timer.stop()
 
     # ---- trust: graphs from elsewhere ask before running tools, writing files, ... -----
 
@@ -1328,6 +1354,8 @@ class QNodesDock(QDockWidget):
         """Plugin unload / QGIS exit: stop runs and free cached layers safely."""
         self.region.dispose()
         self.python_watcher.stop()
+        self._index_timer.stop()
+        self._waiting_for_index.clear()
         self.cancel()
         if self.task is not None:
             self.task.waitForFinished(5000)

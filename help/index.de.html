@@ -348,6 +348,7 @@ Sockets. Während ihr eine Verbindung zieht, werden unpassende Sockets abgedunke
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d6c27a" stroke="#101010" stroke-width="1.2"/></svg></td><td>KBS <span class="hex">#d6c27a</span></td><td>Ein Koordinatenbezugssystem.</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d67ab8" stroke="#101010" stroke-width="1.2"/></svg></td><td>Ausdehnung <span class="hex">#d67ab8</span></td><td>Ein Rechteck (Untersuchungsgebiet).</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d9d9d9" stroke="#101010" stroke-width="1.2"/></svg></td><td>Datei <span class="hex">#d9d9d9</span></td><td>Ein Datei- oder Ordnerpfad.</td></tr>
+  <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#a7c4ff" stroke="#101010" stroke-width="1.2"/></svg></td><td>PDAL-Pipeline <span class="hex">#a7c4ff</span></td><td>Punktwolken-Schritte, die noch nicht ausgeführt wurden (siehe <a href="#pdal-pipeline">PDAL-Pipelines</a>). Eine Punktwolke lässt sich direkt anschließen.</td></tr>
   <tr><td class="sym"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#ffffff" stroke="#101010" stroke-width="1.2"/></svg></td><td>Beliebig <span class="hex">#ffffff</span></td><td>Alles (z. B. der Eingang des Viewers).</td></tr>
 </table>
 
@@ -362,6 +363,7 @@ Sockets. Während ihr eine Verbindung zieht, werden unpassende Sockets abgedunke
 </table>
 <div class="note"><b>Automatische Umwandlungen</b> Manche Typen lassen sich ohne zusätzlichen Node verbinden: eine Ganzzahl mit einer Zahl,
 und jeder Layer mit einem Eingang für <b>Ausdehnung</b> (nutzt die Ausdehnung des Layers) oder <b>KBS</b> (nutzt das KBS des Layers).
+Eine Punktwolke passt in einen Eingang <b>PDAL-Pipeline</b>.
 Manche Eingänge akzeptieren weitere Typen; fahrt mit der Maus über einen Socket, um zu sehen, welche.</div>
 
 <h3>Verbindungen</h3>
@@ -803,6 +805,28 @@ z. B. „flow accumulation“).</p>
   <li>Werkzeuge, die nur ein Ergebnis ausgeben (<i>Raster Summary Stats</i>, …), haben einen Text-Ausgang <b>Report</b>; der Text steht auch im Log.</li>
   <li>Eingänge mit „raster or number“ (<i>Add</i>, <i>Multiply</i>, …) nehmen einen Layer oder einen Number-Node.</li>
 </ul>
+<h3 id="pdal-pipeline">PDAL-Pipelines (Punktwolken)</h3>
+<p>Die Nodes unter <b>Add node › Point Cloud / PDAL pipeline</b> bereinigen, klassifizieren und rastern Punktwolken mit <b>PDAL</b>, das mit QGIS kommt.
+Wie Feld-Nodes laufen die Schritte nicht einzeln: Jeder fügt einer <b>Pipeline</b> (hellblaue Sockets) eine Stufe hinzu, und der Node am Ende
+führt die ganze Kette auf einmal aus. So werden die Punkte nur einmal gelesen und geschrieben.</p>
+<table>
+  <tr><th style="width:170px">Node</th><th>Macht</th></tr>
+  <tr><td><b>Remove outliers</b></td><td>Findet Rauschpunkte (statistischer oder Radius-Test) und entfernt sie oder markiert sie nur als Klasse 7.</td></tr>
+  <tr><td><b>Classify ground (SMRF)</b></td><td>Markiert Bodenpunkte als Klasse 2. Mit <i>Only ground</i> bleiben nur diese übrig (für ein DGM).</td></tr>
+  <tr><td><b>Keep classes</b></td><td>Behält oder verwirft Klassen, z. B. <code>2, 6</code> oder <code>3-5</code> (2 Boden, 3-5 Vegetation, 6 Gebäude, 7 Rauschen, 9 Wasser).</td></tr>
+  <tr><td><b>Filter by range</b> · <b>Filter by expression</b></td><td>Behält Punkte nach Wert: <code>Z[0:50]</code>, <code>Intensity[100:]</code> oder <code>Z &gt; 0 &amp;&amp; Classification != 7</code>.</td></tr>
+  <tr><td><b>Thin points</b></td><td>Weniger Punkte mit gleichmäßigem Abstand (Poisson-Radius oder einer pro Voxel).</td></tr>
+  <tr><td><b>Height above ground</b></td><td>Fügt die Höhe über den nächsten Bodenpunkten hinzu; <i>Replace Z</i> nutzt sie als Z (Vegetationshöhe).</td></tr>
+  <tr><td><b>Reproject points</b> · <b>Crop to extent</b> · <b>Assign values</b></td><td>Anderes KBS; nur Punkte in einer Ausdehnung (einen Layer anschließen, um seine zu nutzen); Werte setzen, z. B. <code>Classification = 7 WHERE Z &lt; 0</code>.</td></tr>
+  <tr><td><b>PDAL filter</b></td><td>Jeder andere PDAL-Filter per Name, Optionen als JSON, z. B. <code>filters.elm</code>.</td></tr>
+  <tr><td><b>Pipeline → Point cloud</b></td><td>Führt die Pipeline aus und schreibt eine COPC-Punktwolke.</td></tr>
+  <tr><td><b>Pipeline → Raster</b></td><td>Führt die Pipeline aus und rastert die Punkte in ein GeoTIFF: Zellgröße, Statistik (mean, min, max, idw, count, stdev) und Wert (Z, Intensity, …). Nur Boden + min oder idw ergibt ein DGM.</td></tr>
+</table>
+<ul>
+  <li>Einen <b>Point Cloud Layer</b> direkt an den ersten Schritt anschließen. Jeder Schritt zeigt unten die Kette bis dahin (⛓ points → outliers → ground only); mit der Maus darüber für den ganzen Text.</li>
+  <li>Vorschauen laufen wie bei anderen Nodes auf den Stichproben-Punkten und aktualisieren sich live.</li>
+  <li>QNodes nutzt das Programm <code>pdal</code>, das mit QGIS kommt. Wird es nicht gefunden (manche Linux-Installationen), PDAL installieren und in <b>⚙ Einstellungen › PDAL program</b> auswählen.</li>
+</ul>
 </section>
 
 <!-- ======================================================================= -->
@@ -891,6 +915,9 @@ Programm geöffnet, kann sie nicht ersetzt werden: schließen und erneut ausfüh
 einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhängt, können abweichen. Nutzt Run full für endgültige Ergebnisse.</p>
 <h3>Ausdrücke im Rasterrechner</h3>
 <p>Layer behalten in Vorschauen ihre Namen, daher funktionieren Ausdrücke wie <code>"dem@1" * 2</code> sowohl in Vorschau- als auch in vollen Läufen.</p>
+<h3>„QGIS is still indexing the point cloud“</h3>
+<p>Nach dem Hinzufügen einer LAS/LAZ-Datei schreibt QGIS einen Index daneben (<code>.copc.laz</code>, Fortschritt in der Statusleiste). QNodes wartet
+darauf und führt den Graphen danach von selbst erneut aus.</p>
 </section>
 
 <!-- ======================================================================= -->

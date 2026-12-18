@@ -81,6 +81,7 @@ SOCKET_COLORS: dict[SocketType, QColor] = {
     T.CRS: QColor("#d6c27a"),
     T.EXTENT: QColor("#d67ab8"),
     T.FILE: QColor("#d9d9d9"),
+    T.PIPELINE: QColor("#a7c4ff"),
     T.ANY: QColor("#ffffff"),
 }
 

@@ -39,6 +39,12 @@ def _resolve_layer(ref: Any, cls, ctx: NodeContext):
     if isinstance(ref, cls):
         return runtime.adopt(ref)
     if isinstance(ref, str) and ref:
+        indexing = ctx.resources.get(runtime.INDEXING_KEY, {})
+        if ref in indexing:
+            raise ValueError(
+                f"QGIS is still indexing the point cloud '{indexing[ref]}' (progress in the status bar): "
+                "run again when it has finished"
+            )
         layer = runtime.project_layer(ctx, ref)
         if isinstance(layer, cls):
             return layer
@@ -47,7 +53,7 @@ def _resolve_layer(ref: Any, cls, ctx: NodeContext):
         elif cls is QgsRasterLayer:
             layer = QgsRasterLayer(ref, "input")
         else:
-            layer = QgsPointCloudLayer(ref, "input", "pdal")
+            layer = runtime.open_pointcloud(ref, "input")
         if layer.isValid():
             return layer
     raise ValueError(f"cannot open layer '{ref}'")
@@ -161,7 +167,7 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
         out = _run(
             "pdal:filter", {"INPUT": layer, "FILTER_EXTENT": extent, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx
         )
-    return _tag(QgsPointCloudLayer(out["OUTPUT"], layer.name(), "pdal"), s, layer.name())
+    return _tag(runtime.open_pointcloud(out["OUTPUT"], layer.name()), s, layer.name())
 
 
 def sample_outputs(ctx: NodeContext, node_type: NodeType, outputs: dict[str, Any]) -> dict[str, Any]:
@@ -450,6 +456,13 @@ def _view(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
                 break
             except ValueError:
                 continue
+    if isinstance(layer, QgsPointCloudLayer):
+        # made on the main thread, with the style set by Style nodes (see pointcloud_on_main)
+        layer = runtime.adopt(layer)
+        copy = runtime.pointcloud_on_main(
+            layer.source(), layer.name(), layer.providerType(), ctx, layer.renderer()
+        )
+        return {"layer": copy if copy.isValid() else None}
     if isinstance(layer, QgsMapLayer):
         layer = runtime.adopt(layer)
         try:

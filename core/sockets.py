@@ -23,6 +23,7 @@ class SocketType(str, Enum):
     CRS = "crs"
     EXTENT = "extent"
     FILE = "file"
+    PIPELINE = "pipeline"  # PDAL stages to run on a point cloud (core/pdalpipe.py)
     ANY = "any"
 
 
@@ -37,6 +38,9 @@ IMPLICIT_CONVERSIONS: set[tuple[SocketType, SocketType]] = {
     (SocketType.STRING, SocketType.FIELD),
     (SocketType.STRING, SocketType.FILE),
     (SocketType.FILE, SocketType.STRING),
+    # a point cloud (layer or file) starts a PDAL pipeline
+    (SocketType.POINTCLOUD, SocketType.PIPELINE),
+    (SocketType.FILE, SocketType.PIPELINE),
     # Processing accepts a layer wherever it wants an extent or a CRS: use the layer's.
     *(
         (layer, target)

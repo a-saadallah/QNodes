@@ -218,7 +218,14 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] WhiteboxTools pack: 473 tools generated from the program (`nodepacks/whitebox/make_pack.py`)
 - [x] Download and set up (`core/toolinstall.py`): a setting's `install` URLs give a button that downloads,
       unpacks into the profile and sets the tool (first step towards the pack manager)
-- [ ] Node packs: PDAL CLI, GDAL extras, CloudCompare (beyond the example)
+- [x] PDAL pipeline nodes (`core/pdalpipe.py`, `qgis_nodes/pdal_nodes.py`): stage nodes (outliers, SMRF ground,
+      classes, range, expression, thin, height above ground, reproject, crop, assign, any filter) pass a
+      `pipeline` value (source file + stage dicts, no layers); → Point cloud (COPC) / → Raster (writers.gdal)
+      run it once with `pdal pipeline`. The chain is shown on each node (⛓). PDAL from QGIS, or Settings
+- [x] Point clouds and threads: point cloud layers for results and viewers are made on the main thread
+      (`runtime.pointcloud_on_main`), run copies never index (`skipIndexGeneration`), and a graph started while
+      QGIS still indexes a LAS/LAZ waits and re-runs by itself (two indexings of one file crash QGIS)
+- [ ] Node packs: GDAL extras, CloudCompare (beyond the example)
 
 **Phase 4: remote sensing and isolation**
 - [ ] SNAP pack + gpt graph compilation (one example manifest so far: `nodepacks/snap`)

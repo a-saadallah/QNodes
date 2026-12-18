@@ -31,8 +31,10 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QCoreApplication, QThread
 
 from ..core.registry import NodeContext
+from . import mainthread
 
 LAYER_KEY = "layers"
+INDEXING_KEY = "indexing"  # point clouds QGIS was still indexing when the run started
 TRANSFORM_KEY = "transform_context"
 ELLIPSOID_KEY = "ellipsoid"
 PROJECT_CRS_KEY = "project_crs"  # Processing falls back to it ("ProjectCrs", extents without a CRS)
@@ -56,10 +58,48 @@ def copy_layer(layer: QgsMapLayer) -> QgsMapLayer | None:
     elif isinstance(layer, QgsRasterLayer):
         copy = QgsRasterLayer(layer.source(), layer.name(), layer.providerType())
     elif isinstance(layer, QgsPointCloudLayer):
-        copy = QgsPointCloudLayer(layer.source(), layer.name(), layer.providerType())
+        copy = open_pointcloud(layer.source(), layer.name(), layer.providerType())
     else:
         return None
     return copy if copy.isValid() else None
+
+
+def open_pointcloud(path: str, name: str, provider: str = "pdal") -> QgsPointCloudLayer:
+    """A point cloud layer that never starts QGIS's indexing (writing <name>.copc.laz).
+
+    An index that exists is used. Two indexings of one file at the same time (the user's
+    layer and a copy for a run) crash QGIS; runs read the file itself anyway."""
+    options = QgsPointCloudLayer.LayerOptions()
+    options.skipIndexGeneration = True
+    return QgsPointCloudLayer(path, name, provider, options)
+
+
+def pointcloud_on_main(
+    path: str, name: str, provider: str = "pdal", ctx: NodeContext | None = None, renderer=None
+) -> QgsPointCloudLayer:
+    """A point cloud layer made and kept on the main thread.
+
+    Point cloud layers start work of their own (indexing, loading the index); made in a
+    run's thread and moved, they crash QGIS later. Runs only read their file."""
+
+    def make() -> QgsPointCloudLayer:
+        layer = QgsPointCloudLayer(path, name, provider)
+        if renderer is not None and layer.isValid():
+            layer.setRenderer(renderer.clone())
+        return layer
+
+    return mainthread.call(make, ctx.feedback if ctx is not None else None)
+
+
+def still_indexing(layer: QgsMapLayer) -> bool:
+    """True while QGIS writes the index of a point cloud (LAS/LAZ files, after adding them)."""
+    if not isinstance(layer, QgsPointCloudLayer) or layer.dataProvider() is None:
+        return False
+    try:
+        state = layer.dataProvider().indexingState()
+    except AttributeError:
+        return False
+    return int(getattr(state, "value", state)) == 1  # NotIndexed 0, Indexing 1, Indexed 2
 
 
 def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
@@ -67,6 +107,7 @@ def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
     Only layers read by `node_ids` (default: every node) are copied."""
     project = QgsProject.instance()
     layers: dict[str, QgsMapLayer] = {}
+    indexing: dict[str, str] = {}
     wanted = set(graph.nodes) if node_ids is None else set(node_ids)
     for nid, node in graph.nodes.items():
         if nid not in wanted or node.type_id not in INPUT_TYPES:
@@ -74,13 +115,16 @@ def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
         ref = node.values.get("layer")
         if isinstance(ref, str) and ref not in layers:
             layer = project.mapLayer(ref)
-            if layer is not None:
+            if still_indexing(layer):
+                indexing[ref] = layer.name()  # the input node says so: run again when it is done
+            elif layer is not None:
                 copy = copy_layer(layer)
                 if copy is not None:
                     copy.moveToThread(None)
                     layers[ref] = copy
     return {
         LAYER_KEY: layers,
+        INDEXING_KEY: indexing,
         TRANSFORM_KEY: project.transformContext(),
         ELLIPSOID_KEY: project.ellipsoid(),
         PROJECT_CRS_KEY: QgsCoordinateReferenceSystem(project.crs()),

@@ -15,7 +15,7 @@ from qgis.PyQt.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimatio
 from qgis.PyQt.QtGui import QPainterPath
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
-from ..core import fields, layout, nodegroups
+from ..core import fields, layout, nodegroups, pdalpipe
 from ..core.engine import NodeResult, Status
 from ..core.graph import COMMENT, FRAME, Frame, Graph, GraphError, Link
 from ..core.registry import NodeRegistry
@@ -280,11 +280,15 @@ class GraphScene(QGraphicsScene):
                 item.set_passes(nodegroups.reroute_def(self.graph, nid))
 
     def update_formulas(self) -> None:
-        """Field nodes show the expression they make (known before any run)."""
+        """Field nodes show the expression they make, PDAL pipeline nodes their stages
+        (known before any run)."""
         for nid, item in self.node_items.items():
-            if item.node.type_id not in fields.FIELD_TYPES:
+            if item.node.type_id in fields.FIELD_TYPES:
+                text = fields.preview(self.graph, nid)
+            elif item.node.type_id in pdalpipe.PIPELINE_IDS:
+                text = pdalpipe.preview(self.graph, nid)  # the PDAL stages so far
+            else:
                 continue
-            text = fields.preview(self.graph, nid)
             if text != item.formula:
                 item.formula = text
                 item.relayout()
