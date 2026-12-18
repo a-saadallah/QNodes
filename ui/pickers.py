@@ -98,6 +98,9 @@ def _current(item: NodeItem, sdef: SocketDef) -> Any:
 
 
 def _parent_layer(scene: GraphScene, item: NodeItem, sdef: SocketDef):
+    if sdef.meta.get("downstream"):  # field nodes: the layer where their expression is used
+        layers, _ = scene.downstream_layers(item.node.id)
+        return layers[0] if layers else None
     parent = sdef.meta.get("parent")
     if not parent:
         return None
@@ -106,6 +109,17 @@ def _parent_layer(scene: GraphScene, item: NodeItem, sdef: SocketDef):
 
 
 def _no_layer_message(scene: GraphScene, item: NodeItem, sdef: SocketDef, what: str) -> None:
+    if sdef.meta.get("downstream"):
+        _, pending = scene.downstream_layers(item.node.id)
+        if pending is not None:
+            scene.request_run_node(pending)
+            scene.show_message(f"Reading the {what} of the layer this is used on (preview run)… click again.")
+        else:
+            scene.show_message(
+                f"Link this node (directly or through other field nodes) into a node with a layer, e.g. "
+                f"Extract by expression or Field calculator, to list its {what}. You can also type it."
+            )
+        return
     parent = sdef.meta.get("parent")
     label = parent
     if parent and item.node_type is not None:

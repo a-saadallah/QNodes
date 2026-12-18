@@ -311,6 +311,7 @@ keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: Kommandozeilen-Programme aus Node-Packs <span class="hex">#5a3a7a</span></td></tr>
   <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node-Gruppen</b>: ein Gruppen-Node, Group Input und Group Output (siehe <a href="#groups">Node-Gruppen</a>) <span class="hex">#2f5a2f</span></td></tr>
+  <tr><td><span class="swatch" style="background:#4b437a"></span></td><td><b>Feld-Nodes</b>: Werte pro Objekt, die zu einem Ausdruck werden (siehe <a href="#field-nodes">Feld-Nodes</a>) <span class="hex">#4b437a</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: Mathematik und Hilfsmittel <span class="hex">#3c4a5e</span></td></tr>
   <tr><td><span class="swatch" style="background:#3a3a3a"></span></td><td>Andere Kategorien <span class="hex">#3a3a3a</span></td></tr>
   <tr><td><span class="swatch" style="background:#7a1f1f"></span></td><td><b>Missing</b>: Der Node-Typ ist hier nicht installiert (z. B. ein Graph von einem anderen Rechner, der ein Node-Pack nutzt, das ihr nicht habt) <span class="hex">#7a1f1f</span></td></tr>
@@ -654,8 +655,41 @@ Innen ändert sich nichts: Rechnen, Vorschau, Cache und Stopp funktionieren wie 
 </section>
 
 <!-- ======================================================================= -->
+<section id="field-nodes" data-title="Feld-Nodes">
+<h2><span class="n">12</span>Feld-Nodes</h2>
+<p>Feld-Nodes bauen <b>Werte pro Objekt</b>: ein Attribut, die Fläche, eine Rechnung, einen Test. Sie fassen selbst keine Daten an:
+eine Kette aus Feld-Nodes wird zu <b>einem QGIS-Ausdruck</b>, der unten an jedem Feld-Node steht (ƒ …). Wo die Kette endet, wertet
+QGIS diesen Ausdruck für jedes Objekt in einem Durchgang aus:</p>
+<ul>
+  <li>ein <b>Ausdruck</b>-Eingang, z. B. <i>Extract by expression</i> (Filter), <i>Field calculator</i> (neues oder geändertes Feld),
+    <i>Geometry by expression</i>;</li>
+  <li>ein <b>datendefinierter</b> Wert (ƒ), z. B. der Abstand von <i>Buffer</i>: jedes Objekt bekommt seinen eigenen Abstand.</li>
+</ul>
+<table>
+  <tr><th style="width:150px">Node</th><th>Liefert</th></tr>
+  <tr><td><b>Attribute</b></td><td>Den Wert eines Feldes. Klick auf den Namen: Auswahl aus den Feldern des Layers, auf den der Ausdruck
+    angewendet wird (nach dem Verbinden; ggf. ist erst ein Vorschaulauf nötig).</td></tr>
+  <tr><td><b>Geometry Value</b></td><td>Fläche, Länge, Umfang, X / Y, Schwerpunkt X / Y, Anzahl Stützpunkte oder Teile, Objekt-ID,
+    Geometrie als Text. Fläche und Länge folgen den Messeinstellungen des Projekts.</td></tr>
+  <tr><td><b>Field Math</b></td><td>A + B, −, ×, ÷, Potenz, Modulo, Minimum, Maximum, Runden (B Nachkommastellen), Betrag, abrunden,
+    aufrunden, Wurzel, ln, log10.</td></tr>
+  <tr><td><b>Compare</b></td><td>Wahr / falsch: =, ≠, &lt;, ≤, &gt;, ≥, ist leer, ist nicht leer, enthält (Text). Einen String-Node in B
+    verbinden, um mit Text zu vergleichen.</td></tr>
+  <tr><td><b>Logic</b></td><td>und, oder, nicht, A und nicht B.</td></tr>
+  <tr><td><b>Switch</b></td><td>Ein Wert, wo die Bedingung gilt, ein anderer, wo nicht.</td></tr>
+  <tr><td><b>Expression</b></td><td>Beliebiger QGIS-Ausdruck; <code>{a}</code>, <code>{b}</code>, <code>{c}</code> stehen für seine
+    Eingänge. Klick auf den Text öffnet den Ausdrucks-Editor von QGIS.</td></tr>
+</table>
+<ul>
+  <li>Eingänge von Feld-Nodes nehmen einen getippten Wert, einen Number- / String- / Boolean-Node oder einen anderen Feld-Node (◆-Sockets).</li>
+  <li>Feld-Nodes sind schnell: es entstehen keine Zwischenlayer, die ganze Kette läuft in dem Node, der sie verwendet.</li>
+  <li>Maus über die ƒ-Zeile zeigt den ganzen Ausdruck. <code>…</code> steht für einen Wert, der erst nach einem Lauf bekannt ist (z. B. aus einer Gruppe).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="keys" data-title="Tastatur &amp; Maus">
-<h2><span class="n">12</span>Tastatur &amp; Maus</h2>
+<h2><span class="n">13</span>Tastatur &amp; Maus</h2>
 <h3>Aufbauen</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · Doppelklick auf die Arbeitsfläche</td><td>Node hinzufügen: tippen zum Suchen oder in den Gruppen
@@ -728,7 +762,7 @@ Innen ändert sich nichts: Rechnen, Vorschau, Cache und Stopp funktionieren wie 
 
 <!-- ======================================================================= -->
 <section id="external" data-title="Externe Programme">
-<h2><span class="n">13</span>Externe Programme</h2>
+<h2><span class="n">14</span>Externe Programme</h2>
 <p>Kommandozeilen-Programme (CloudCompare, SNAP, WhiteboxTools, PDAL, eigene Skripte, …) werden über <b>Node-Packs</b> zu Nodes:
 kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms beschreiben. Programmieren ist nicht nötig.</p>
 <ul>
@@ -749,7 +783,7 @@ kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms bes
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Fehlerbehebung">
-<h2><span class="n">14</span>Fehlerbehebung</h2>
+<h2><span class="n">15</span>Fehlerbehebung</h2>
 <h3>Beim Drücken von Run passiert nichts</h3>
 <p>Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Die Statusleiste zeigt dann „Nothing to run“. Verbindet euren
 letzten Node mit dem Viewer oder klickt ihn mit <kbd>Strg</kbd>+<kbd>Shift</kbd> an.</p>
@@ -775,7 +809,7 @@ einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhän
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossar">
-<h2><span class="n">15</span>Glossar</h2>
+<h2><span class="n">16</span>Glossar</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>Ein Arbeitsablauf: Nodes und die Verbindungen zwischen ihnen. Ein Projekt kann mehrere haben.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>Ein Schritt: ein Layer, ein Wert, ein Werkzeug, ein Viewer oder ein Export.</td></tr>

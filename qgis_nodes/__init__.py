@@ -6,7 +6,7 @@ from pathlib import Path
 
 from qgis.core import QgsApplication, QgsMessageLog
 
-from ..core import builtin_nodes
+from ..core import builtin_nodes, fields
 from ..core.manifest import discover_manifests, make_node_type
 from ..core.registry import NodeRegistry
 from . import group_library, io_nodes, processing_nodes, quick_styles, style_nodes
@@ -24,6 +24,7 @@ def user_packs_dir() -> Path:
 def build_registry() -> NodeRegistry:
     registry = NodeRegistry()
     builtin_nodes.register(registry)
+    fields.register(registry)
     io_nodes.register(registry)
     style_nodes.register(registry)
     quick_styles.register(registry)

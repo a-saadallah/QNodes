@@ -7,6 +7,7 @@ through the GraphScene, which keeps the model, the items and undo in step.
 from __future__ import annotations
 
 import dataclasses
+import html
 from typing import TYPE_CHECKING, Any
 
 from qgis.PyQt.QtCore import QLineF, QPointF, QRectF, Qt, QTimer
@@ -266,6 +267,7 @@ class NodeItem(QGraphicsItem):
         self.seconds: float | None = None
         self.preview_label = ""
         self.progress: float | None = None  # 0-100 while running, when the node reports it
+        self.formula: str | None = None  # field nodes: the expression they make (scene.update_formulas)
         self._drag: dict[str, Any] | None = None  # number-field drag state
         self._editor: QGraphicsProxyWidget | None = None
         self._font = theme.ui_font(8.5)
@@ -356,6 +358,9 @@ class NodeItem(QGraphicsItem):
         if self.node.type_id.startswith("group:"):
             # Always a body to double-click, also for a group without sockets.
             self.rows.append(Row("group", None, y))
+            y += theme.ROW_HEIGHT
+        if self.formula is not None:
+            self.rows.append(Row("formula", None, y))
             y += theme.ROW_HEIGHT
         self.height = y + theme.BOTTOM_PAD
 
@@ -559,6 +564,22 @@ class NodeItem(QGraphicsItem):
             )
             return
 
+        if row.kind == "formula":
+            rect = QRectF(pad, row.y + 3, self.width - 2 * pad, theme.ROW_HEIGHT - 6)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.FIELD_BG_DARK)
+            painter.drawRoundedRect(rect, theme.FIELD_RADIUS, theme.FIELD_RADIUS)
+            painter.setFont(self._font_small)
+            painter.setPen(theme.NODE_TEXT_DIM)
+            fm_small = QFontMetricsF(self._font_small)
+            inner = rect.adjusted(6, 0, -6, 0)
+            painter.drawText(
+                inner,
+                mid | int(Qt.AlignmentFlag.AlignLeft),
+                fm_small.elidedText("ƒ  " + (self.formula or ""), Qt.TextElideMode.ElideRight, inner.width()),
+            )
+            return
+
         if row.kind == "advanced":
             n = sum(1 for r in self.rows if r.kind == "input" and r.sdef and r.sdef.meta.get("advanced"))
             arrow = "▾" if self.show_advanced else "▸"
@@ -759,6 +780,12 @@ class NodeItem(QGraphicsItem):
                 )
             elif self.node_type is not None:
                 tip = f"<b>{self.node_type.label}</b><br>{self.node_type.description or self.node_type.id}"
+        elif row is not None and row.kind == "formula":
+            tip = (
+                "<b>The expression this node makes</b> (evaluated per feature where it is used)<br><code>"
+                + html.escape(self.formula or "")
+                + "</code><br>… = only known after a run"
+            )
         elif row is not None and row.sdef is not None:
             tip = f"{row.sdef.display_name} ({row.sdef.type.value})"
             if (

@@ -195,7 +195,9 @@ Both are versioned from day one because other people will write graphs and packs
       the latest image)
 
 **Phase 2: vector power**
-- [ ] Field nodes compiled to `QgsExpression` (per-feature math, attributes, geometry)
+- [x] Field nodes compiled to `QgsExpression` (`core/fields.py`): Attribute, Geometry Value, Field Math,
+      Compare, Logic, Switch, Expression; a chain is one expression (shown on the node, built without a
+      run), evaluated by the expression / data-defined parameter it ends in
 - [x] Node groups: collapse a subgraph, exposed inputs/outputs, nesting, shared by copies;
       runs flatten them (`core/nodegroups.py`), so caching and sampling are unchanged
 - [x] Group library: save a group (`.qngroup`), offered in every project; own and team folder

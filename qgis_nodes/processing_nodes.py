@@ -436,6 +436,8 @@ def with_project_crs(sdef: SocketDef, value: Any, project_crs) -> Any:
 
 def prepare_value(sdef: SocketDef, value: Any, project_crs=None) -> Any:
     """A node value (link or stored) -> what Processing expects for this parameter."""
+    if isinstance(value, str) and type(value) is not str:
+        value = str(value)  # field nodes' Expr: PyQt5 would pass a str subclass as an opaque object
     value = qvalues.decode(value)
     if sdef.meta.get("dynamic") and isinstance(value, str) and sdef.type != T.STRING:
         from qgis.core import QgsProperty

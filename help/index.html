@@ -307,6 +307,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><td><span class="swatch" style="background:#4e5a2a"></span></td><td><b>Processing / GRASS</b> <span class="hex">#4e5a2a</span></td></tr>
   <tr><td><span class="swatch" style="background:#5a3a7a"></span></td><td><b>External</b>: command-line tools from node packs <span class="hex">#5a3a7a</span></td></tr>
   <tr><td><span class="swatch" style="background:#2f5a2f"></span></td><td><b>Node groups</b>: a group node, Group Input and Group Output (see <a href="#groups">Node groups</a>) <span class="hex">#2f5a2f</span></td></tr>
+  <tr><td><span class="swatch" style="background:#4b437a"></span></td><td><b>Field nodes</b>: per-feature values that become one expression (see <a href="#field-nodes">Field nodes</a>) <span class="hex">#4b437a</span></td></tr>
   <tr><td><span class="swatch" style="background:#3c4a5e"></span></td><td><b>Utilities</b>: math and helpers <span class="hex">#3c4a5e</span></td></tr>
   <tr><td><span class="swatch" style="background:#3a3a3a"></span></td><td>Other categories <span class="hex">#3a3a3a</span></td></tr>
   <tr><td><span class="swatch" style="background:#7a1f1f"></span></td><td><b>Missing</b>: the node type is not installed here (e.g. a graph from another computer that uses a node pack you do not have) <span class="hex">#7a1f1f</span></td></tr>
@@ -647,8 +648,41 @@ Inside a group nothing changes: it runs, previews, caches and stops like the sam
 </section>
 
 <!-- ======================================================================= -->
+<section id="field-nodes" data-title="Field nodes">
+<h2><span class="n">12</span>Field nodes</h2>
+<p>Field nodes build <b>per-feature values</b>: an attribute, the area, a calculation, a test. They do not touch data themselves:
+a chain of field nodes becomes <b>one QGIS expression</b>, shown at the bottom of each field node (ƒ …). Where the chain ends, QGIS
+evaluates that expression for every feature, in one go:</p>
+<ul>
+  <li>an <b>expression</b> input, e.g. <i>Extract by expression</i> (filter), <i>Field calculator</i> (new or updated field),
+    <i>Geometry by expression</i>;</li>
+  <li>a <b>data-defined</b> value (ƒ), e.g. the distance of <i>Buffer</i>: each feature gets its own distance.</li>
+</ul>
+<table>
+  <tr><th style="width:150px">Node</th><th>Makes</th></tr>
+  <tr><td><b>Attribute</b></td><td>The value of a field. Click the name to pick from the fields of the layer the expression is used on
+    (after linking it; a preview run may be needed first).</td></tr>
+  <tr><td><b>Geometry Value</b></td><td>Area, length, perimeter, X / Y, centroid X / Y, number of vertices or parts, feature id,
+    geometry as text. Area and length follow the project's measurement settings.</td></tr>
+  <tr><td><b>Field Math</b></td><td>A + B, −, ×, ÷, power, modulo, minimum, maximum, round (B decimals), absolute, floor, ceil,
+    square root, ln, log10.</td></tr>
+  <tr><td><b>Compare</b></td><td>True / false: =, ≠, &lt;, ≤, &gt;, ≥, is empty, is not empty, contains (text). Link a String node into
+    B to compare with text.</td></tr>
+  <tr><td><b>Logic</b></td><td>and, or, not, A and not B.</td></tr>
+  <tr><td><b>Switch</b></td><td>One value where the condition holds, another where it does not.</td></tr>
+  <tr><td><b>Expression</b></td><td>Any QGIS expression; <code>{a}</code>, <code>{b}</code>, <code>{c}</code> stand for its inputs.
+    Click the text for QGIS's expression builder.</td></tr>
+</table>
+<ul>
+  <li>Inputs of field nodes take a typed value, a Number / String / Boolean node, or another field node (◆ sockets).</li>
+  <li>Field nodes are fast: no extra layers are made, the whole chain runs inside the node that uses it.</li>
+  <li>Hover the ƒ line for the full expression. <code>…</code> stands for a value only known after a run (e.g. from a group).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="keys" data-title="Keyboard & mouse">
-<h2><span class="n">12</span>Keyboard &amp; mouse</h2>
+<h2><span class="n">13</span>Keyboard &amp; mouse</h2>
 <h3>Building</h3>
 <table>
   <tr><td class="key"><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node: type to search, or browse the groups
@@ -720,7 +754,7 @@ Inside a group nothing changes: it runs, previews, caches and stops like the sam
 
 <!-- ======================================================================= -->
 <section id="external" data-title="External tools">
-<h2><span class="n">13</span>External tools</h2>
+<h2><span class="n">14</span>External tools</h2>
 <p>Command-line programs (CloudCompare, SNAP, WhiteboxTools, PDAL, your own scripts, …) become nodes through <b>node packs</b>:
 small YAML files that describe the tool's inputs, outputs and command line. No programming needed.</p>
 <ul>
@@ -741,7 +775,7 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 
 <!-- ======================================================================= -->
 <section id="faq" data-title="Troubleshooting">
-<h2><span class="n">14</span>Troubleshooting</h2>
+<h2><span class="n">15</span>Troubleshooting</h2>
 <h3>Nothing happens when I press Run</h3>
 <p>Only nodes connected to a <b>Viewer</b> or <b>Export</b> run. The status bar says "Nothing to run" in that case. Connect your last node
 to the Viewer, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click it.</p>
@@ -766,7 +800,7 @@ Statistics, counts and anything that depends on neighbours can differ. Use Run f
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossary">
-<h2><span class="n">15</span>Glossary</h2>
+<h2><span class="n">16</span>Glossary</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>A workflow: nodes and the links between them. A project can have several.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>One step: a layer, a value, a tool, a Viewer or an Export.</td></tr>

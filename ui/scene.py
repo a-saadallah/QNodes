@@ -15,7 +15,7 @@ from qgis.PyQt.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimatio
 from qgis.PyQt.QtGui import QPainterPath
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
-from ..core import layout, nodegroups
+from ..core import fields, layout, nodegroups
 from ..core.engine import NodeResult, Status
 from ..core.graph import COMMENT, FRAME, Frame, Graph, GraphError, Link
 from ..core.registry import NodeRegistry
@@ -36,6 +36,7 @@ LAYER_INPUTS = {
     "pointcloud": "qnodes.pointcloud_input",
 }
 CLIPBOARD_MIME = "application/x-qnodes-graph"
+LAYER_SOCKET_TYPES = (SocketType.VECTOR, SocketType.ANY)
 
 
 class LayerProvider:
@@ -278,9 +279,20 @@ class GraphScene(QGraphicsScene):
             if isinstance(item, RerouteItem):
                 item.set_passes(nodegroups.reroute_def(self.graph, nid))
 
+    def update_formulas(self) -> None:
+        """Field nodes show the expression they make (known before any run)."""
+        for nid, item in self.node_items.items():
+            if item.node.type_id not in fields.FIELD_TYPES:
+                continue
+            text = fields.preview(self.graph, nid)
+            if text != item.formula:
+                item.formula = text
+                item.relayout()
+
     def _sync_links(self) -> None:
         """Recreate link items so they attach to the (re-created) sockets."""
         self.update_reroutes()
+        self.update_formulas()
         for li in list(self.link_items.values()):
             self.removeItem(li)
         self.link_items.clear()
@@ -941,6 +953,7 @@ class GraphScene(QGraphicsScene):
             self.begin_edit()
         node.values[name] = value
         self.node_items[node_id].update()
+        self.update_formulas()
         if record:
             sdef = self.node_items[node_id].node_type.input(name)
             self.end_edit(f"Change {sdef.display_name}")
@@ -957,6 +970,7 @@ class GraphScene(QGraphicsScene):
         def do():
             node.values.update(changed)
             self.node_items[node_id].relayout()
+            self.update_formulas()
 
         self._edit(text, do)
 
@@ -1343,6 +1357,38 @@ class GraphScene(QGraphicsScene):
         flat = nodegroups.flatten(self.root).graph
         for key in [k for k in self.schemas if k[0] not in flat.nodes]:
             del self.schemas[key]
+
+    def downstream_layers(self, node_id: str) -> tuple[list, str | None]:
+        """Field nodes have no layer of their own: the layers of the node their expression is used
+        in (through other field nodes and reroutes). Also the node to preview when that layer is not
+        known yet (None: no such node)."""
+        seen, todo, pending = set(), [node_id], None
+        while todo:
+            nid = todo.pop(0)
+            if nid in seen:
+                continue
+            seen.add(nid)
+            for link in self.graph.outgoing(nid):
+                target = self.graph.nodes.get(link.to_node)
+                if target is None or target.type_id not in self.registry:
+                    continue
+                if target.type_id in fields.FIELD_TYPES or target.type_id == nodegroups.REROUTE:
+                    todo.append(link.to_node)
+                    continue
+                ttype = self.registry.get(target.type_id)
+                try:
+                    parent = ttype.input(link.to_socket).meta.get("parent")
+                except KeyError:
+                    continue
+                names = [parent] if parent else [i.name for i in ttype.inputs if i.type in LAYER_SOCKET_TYPES]
+                for name in names:
+                    layers = self.upstream_layers(link.to_node, name)
+                    if layers:
+                        return layers, None
+                    links = self.graph.links_into(link.to_node, name)
+                    if links and pending is None:
+                        pending = links[0].from_node
+        return [], pending
 
     def upstream_layers(self, node_id: str, input_name: str) -> list:
         """Layers connected to an input, for pickers: the project layer of a layer

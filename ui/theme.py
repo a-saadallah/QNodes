@@ -49,6 +49,7 @@ LINK_INVALID = QColor("#c03030")
 # Header colour per category (first matching prefix wins).
 HEADER_COLORS: list[tuple[str, QColor]] = [
     ("Group", QColor("#2f5a2f")),  # node groups, Group Input / Group Output
+    ("Field", QColor("#4b437a")),  # field nodes: per-feature values (core/fields.py)
     ("Input", QColor("#83314a")),
     ("Output", QColor("#5a3a3a")),
     ("Style", QColor("#7a3a6a")),
