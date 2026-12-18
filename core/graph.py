@@ -62,6 +62,44 @@ class Node:
         )
 
 
+FRAME, COMMENT = "frame", "comment"
+
+
+@dataclass
+class Frame:
+    """Editor only, never run: a box around nodes (kind "frame": title and colour; moving it
+    moves what is inside) or a note on the canvas (kind "comment": text)."""
+
+    kind: str = FRAME
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    rect: tuple[float, float, float, float] = (0.0, 0.0, 320.0, 200.0)  # x, y, width, height
+    title: str = ""
+    text: str = ""
+    color: str = ""  # a name from ui/frames.py COLORS; "" the kind's default
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"id": self.id, "kind": self.kind, "rect": [round(v, 1) for v in self.rect]}
+        if self.title:
+            d["title"] = self.title
+        if self.text:
+            d["text"] = self.text
+        if self.color:
+            d["color"] = self.color
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Frame:
+        rect = [float(v) for v in d.get("rect", (0, 0, 320, 200))][:4]
+        return cls(
+            kind=COMMENT if d.get("kind") == COMMENT else FRAME,
+            id=str(d.get("id") or uuid.uuid4().hex[:12]),
+            rect=tuple(rect + [0.0] * (4 - len(rect))),  # type: ignore[arg-type]
+            title=str(d.get("title", "")),
+            text=str(d.get("text", "")),
+            color=str(d.get("color", "")),
+        )
+
+
 @dataclass(frozen=True)
 class Link:
     from_node: str
@@ -94,6 +132,7 @@ class Graph:
         self.registry = GroupRegistry(base_registry(registry), self.groups, owner)
         self.nodes: dict[str, Node] = {}
         self.links: list[Link] = []
+        self.frames: dict[str, Frame] = {}  # frames and comments (editor only)
         self.meta: dict[str, Any] = {}
 
     @property
@@ -268,11 +307,16 @@ class Graph:
             "nodes": [n.to_dict() for n in self.nodes.values()],
             "links": [l.to_dict() for l in self.links],
         }
+        if self.frames:
+            data["frames"] = [f.to_dict() for f in self.frames.values()]
         if self.owner is None and self.groups:
             data["groups"] = {gid: g.to_dict() for gid, g in self.groups.items()}
         return data
 
-    def _load(self, nodes: list, links: list, strict: bool) -> None:
+    def _load(self, nodes: list, links: list, strict: bool, frames: list | None = None) -> None:
+        for fd in frames or []:
+            frame = Frame.from_dict(fd)
+            self.frames[frame.id] = frame
         for nd in nodes:
             node = Node.from_dict(nd)
             if strict and node.type_id not in self.registry:
@@ -297,7 +341,7 @@ class Graph:
         g = cls(registry)
         g.meta = dict(data.get("meta", {}))
         add_groups(g, data.get("groups") or {}, strict)
-        g._load(data.get("nodes", []), data.get("links", []), strict)
+        g._load(data.get("nodes", []), data.get("links", []), strict, data.get("frames"))
         return g
 
     def missing_types(self) -> set[str]:

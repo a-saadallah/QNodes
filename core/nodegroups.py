@@ -135,6 +135,7 @@ class Group:
             "outputs": [socket_to_dict(s) for s in self.outputs],
             "nodes": inner["nodes"],
             "links": inner["links"],
+            **({"frames": inner["frames"]} if inner.get("frames") else {}),
         }
 
 
@@ -298,7 +299,8 @@ def add_groups(root, raw: dict[str, Any], strict: bool = False) -> list[str]:
         group.graph = type(root)(root.registry, groups=root.groups, owner=group, root=root)
         root.groups[gid] = group
     for gid in added:
-        root.groups[gid].graph._load(raw[gid].get("nodes", []), raw[gid].get("links", []), strict)
+        gd = raw[gid]
+        root.groups[gid].graph._load(gd.get("nodes", []), gd.get("links", []), strict, gd.get("frames"))
     return added
 
 

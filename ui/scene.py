@@ -17,9 +17,10 @@ from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QGraphicsScene, QMenu
 
 from ..core import layout, nodegroups
 from ..core.engine import NodeResult, Status
-from ..core.graph import Graph, GraphError, Link
+from ..core.graph import COMMENT, FRAME, Frame, Graph, GraphError, Link
 from ..core.registry import NodeRegistry
 from ..core.sockets import SocketDef, SocketType, can_link
+from .frames import BoxItem, CommentItem, FrameItem, fit_rect, make_item
 from .items import LinkItem, NodeItem, SocketItem
 
 try:  # Qt5: QtWidgets, Qt6: QtGui
@@ -100,6 +101,10 @@ class GraphScene(QGraphicsScene):
         self.results: dict[str, NodeResult] = {}
         self.node_items: dict[str, NodeItem] = {}
         self.link_items: dict[Link, LinkItem] = {}
+        self.frame_items: dict[str, BoxItem] = {}  # frames and comments
+        # While a frame is dragged: (the dragged item, its last position, items it carries along).
+        self._carry: tuple[Any, QPointF, list] | None = None
+        self._carrying = False
         self.undo_stack = QUndoStack(self)
         self._pending: dict | None = None  # snapshot taken by begin_edit()
         self._drag: dict[str, Any] | None = None  # link drag state
@@ -217,6 +222,10 @@ class GraphScene(QGraphicsScene):
         self.clear()
         self.node_items.clear()
         self.link_items.clear()
+        self.frame_items.clear()
+        self._carry = None
+        for frame in self.graph.frames.values():
+            self._create_frame_item(frame)
         for node in self.graph.nodes.values():
             self._create_node_item(node)
         for link in self.graph.links:
@@ -229,6 +238,12 @@ class GraphScene(QGraphicsScene):
         self.addItem(item)
         self.node_items[node.id] = item
         item.relayout()
+        return item
+
+    def _create_frame_item(self, frame: Frame) -> BoxItem:
+        item = make_item(frame)
+        self.addItem(item)
+        self.frame_items[frame.id] = item
         return item
 
     def _create_link_item(self, link: Link) -> LinkItem | None:
@@ -272,8 +287,68 @@ class GraphScene(QGraphicsScene):
         for link, li in self.link_items.items():
             if nid in (link.from_node, link.to_node):
                 li.update_path()
+        if self._carrying:  # carried along by a frame
+            return
+        self._carry_step(item)
         if not self._animating:  # a sliding node must not clear the link the user is aiming at
             self._find_insert(item)
+
+    # ---- frames and comments: moving, carrying what is inside -------------------------
+
+    def box_moved(self, item: BoxItem) -> None:
+        if not self._animating:
+            self._moved = True
+        if not self._carrying:
+            self._carry_step(item)
+
+    def box_resized(self, item: BoxItem) -> None:
+        self._moved = True
+
+    def box_contents(self, box: BoxItem) -> list:
+        """What a frame carries: nodes whose middle is inside, frames and comments wholly inside."""
+        if not isinstance(box, FrameItem):
+            return []
+        area = box.area()
+        out: list = [i for i in self.node_items.values() if area.contains(i.sceneBoundingRect().center())]
+        out += [b for b in self.frame_items.values() if b is not box and area.contains(b.area())]
+        return out
+
+    def _start_carry(self) -> None:
+        """A drag starts: selected frames take along what is inside them (and not selected)."""
+        self._carry = None
+        grabber = self.mouseGrabberItem()
+        if grabber is None or not grabber.isSelected():
+            return
+        if not grabber.flags() & grabber.GraphicsItemFlag.ItemIsMovable:
+            return
+        moving = set(self.selectedItems())
+        carried: list = []
+        for box in self.selected_boxes():
+            for item in self.box_contents(box):
+                if item not in moving and item not in carried:
+                    carried.append(item)
+        if carried:
+            self._carry = (grabber, grabber.pos(), carried)
+
+    def _carry_step(self, item) -> None:
+        if self._carry is None or item is not self._carry[0]:
+            return
+        leader, last, carried = self._carry
+        delta = item.pos() - last
+        self._carry = (leader, QPointF(item.pos()), carried)
+        if delta.isNull():
+            return
+        self._carrying = True
+        try:
+            for other in carried:
+                other.moveBy(delta.x(), delta.y())
+        finally:
+            self._carrying = False
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        super().mousePressEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._start_carry()
 
     # ---- dropping a node onto a link ---------------------------------------------------
 
@@ -434,8 +509,9 @@ class GraphScene(QGraphicsScene):
         self._slides, self._anim = slides, anim
         anim.start()
 
-    def _place_clear(self, node_ids: list[str]) -> None:
-        """Pasted or duplicated nodes go below what they would cover, keeping their layout."""
+    def _place_clear(self, node_ids: list[str], frame_ids: list[str] | None = None) -> None:
+        """Pasted or duplicated nodes go below what they would cover, keeping their layout
+        (pasted frames and comments go along)."""
         if not self.make_room_enabled() or not node_ids:
             return
         rects = self._rects()
@@ -445,6 +521,10 @@ class GraphScene(QGraphicsScene):
                 item = self.node_items[nid]
                 item.setPos(item.pos() + QPointF(0, dy))
                 item.node.position = (round(item.pos().x(), 1), round(item.pos().y(), 1))
+            for fid in frame_ids or []:
+                box = self.frame_items[fid]
+                box.setPos(box.pos() + QPointF(0, dy))
+                box.frame.rect = box.model_rect()
             self._moved = False
 
     def finish_animation(self) -> None:
@@ -503,6 +583,7 @@ class GraphScene(QGraphicsScene):
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         super().mouseReleaseEvent(event)
+        self._carry = None
         self.finish_animation()
         insert, self._insert = self._insert, None
         if insert is not None:
@@ -519,6 +600,10 @@ class GraphScene(QGraphicsScene):
             if tuple(item.node.position) != pos:
                 item.node.position = pos
                 changed = True
+        for box in self.frame_items.values():
+            if tuple(box.frame.rect) != box.model_rect():
+                box.frame.rect = box.model_rect()
+                changed = True
         inserted = False
         if insert is not None:
             try:
@@ -531,7 +616,7 @@ class GraphScene(QGraphicsScene):
         elif changed:
             self._settle([i.node.id for i in self.selected_nodes()])
         if changed or inserted:
-            text = "Insert node" if inserted else "Move nodes"
+            text = "Insert node" if inserted else "Move"
             self.undo_stack.push(SnapshotCommand(self, before, self.snapshot(), text, inserted))
             self.graphEdited.emit(inserted)
 
@@ -541,6 +626,87 @@ class GraphScene(QGraphicsScene):
 
     def selected_nodes(self) -> list[NodeItem]:
         return [i for i in self.selectedItems() if isinstance(i, NodeItem)]
+
+    def selected_boxes(self) -> list[BoxItem]:
+        """Selected frames and comments."""
+        return [i for i in self.selectedItems() if isinstance(i, BoxItem)]
+
+    # ---- frames and comments ------------------------------------------------------------
+
+    def add_frame(self, pos: QPointF | None = None, edit_title: bool = True) -> FrameItem:
+        """A frame around the selected nodes (and frames / comments), else an empty one at `pos`."""
+        picked = self.selected_nodes() + self.selected_boxes()
+        if picked:
+            around = QRectF()
+            for item in picked:
+                around = around.united(item.area() if isinstance(item, BoxItem) else item.sceneBoundingRect())
+            rect = fit_rect(around)
+        else:
+            at = pos or QPointF(0, 0)
+            rect = QRectF(at.x(), at.y(), 320, 200)
+
+        def do():
+            frame = Frame(FRAME, rect=(rect.x(), rect.y(), rect.width(), rect.height()))
+            frame.rect = tuple(round(v, 1) for v in frame.rect)
+            self.graph.frames[frame.id] = frame
+            item = self._create_frame_item(frame)
+            self.clearSelection()
+            item.setSelected(True)
+            return item
+
+        item = self._edit("Add frame", do, affects=False)
+        if edit_title:
+            item.open_title_editor()
+        return item
+
+    def add_comment(self, pos: QPointF, edit: bool = True) -> CommentItem:
+        def do():
+            frame = Frame(COMMENT, rect=(round(pos.x(), 1), round(pos.y(), 1), 220.0, 40.0))
+            self.graph.frames[frame.id] = frame
+            item = self._create_frame_item(frame)
+            frame.rect = item.model_rect()
+            self.clearSelection()
+            item.setSelected(True)
+            return item
+
+        item = self._edit("Add comment", do, affects=False)
+        if edit:
+            item.start_edit()
+        return item
+
+    def set_frame(self, frame_id: str, undo_text: str = "Edit frame", **changes: Any) -> None:
+        """Change a frame or comment: title, text, color or rect."""
+        item = self.frame_items.get(frame_id)
+        frame = self.graph.frames.get(frame_id)
+        if item is None or frame is None:
+            return
+
+        def do():
+            for key, value in changes.items():
+                setattr(frame, key, value)
+            item.sync()
+            frame.rect = item.model_rect()  # a comment's height follows its text
+
+        self._edit(undo_text, do, affects=False)
+
+    def set_color(self, items: list[BoxItem], color: str) -> None:
+        def do():
+            for item in items:
+                item.frame.color = color
+                item.update()
+
+        self._edit("Colour", do, affects=False)
+
+    def fit_frame(self, item: FrameItem) -> None:
+        """Fit a frame tightly around the nodes inside it."""
+        inside = [i for i in self.box_contents(item) if isinstance(i, NodeItem)]
+        if not inside:
+            return
+        around = QRectF()
+        for node in inside:
+            around = around.united(node.sceneBoundingRect())
+        r = fit_rect(around)
+        self.set_frame(item.frame.id, "Fit frame", rect=(r.x(), r.y(), r.width(), r.height()))
 
     def add_node(self, type_id: str, pos: QPointF, values: dict | None = None) -> NodeItem:
         def do():
@@ -565,10 +731,13 @@ class GraphScene(QGraphicsScene):
     def delete_selected(self) -> None:
         nodes = self.selected_nodes()
         links = [i.link for i in self.selectedItems() if isinstance(i, LinkItem) and i.link]
-        if not nodes and not links:
+        boxes = self.selected_boxes()
+        if not nodes and not links and not boxes:
             return
 
         def do():
+            for box in boxes:
+                self.graph.frames.pop(box.frame.id, None)
             for link in links:
                 self.graph.disconnect(link.to_node, link.to_socket)
             for item in nodes:
@@ -577,9 +746,10 @@ class GraphScene(QGraphicsScene):
 
         self._edit("Delete", do)
 
-    def _copy_data(self, items: list[NodeItem]) -> dict:
+    def _copy_data(self, items: list[NodeItem], boxes: list[BoxItem] | None = None) -> dict:
         ids = {i.node.id for i in items}
         data = self.graph.to_dict()
+        data["frames"] = [b.frame.to_dict() for b in boxes or []]
         data["nodes"] = [n for n in data["nodes"] if n["id"] in ids]
         data["links"] = [
             l for l in data["links"] if l["from"].split(".")[0] in ids and l["to"].split(".")[0] in ids
@@ -591,14 +761,17 @@ class GraphScene(QGraphicsScene):
         return copy.deepcopy(data)
 
     def _paste_data(self, data: dict, offset: QPointF | None = None, at: QPointF | None = None) -> None:
-        if not data.get("nodes"):
+        data = dict(data)
+        data.setdefault("nodes", [])
+        frames = [Frame.from_dict(f) for f in data.get("frames") or []]
+        if not data["nodes"] and not frames:
             return
 
         def do():
             nodegroups.add_groups(self.root, data.get("groups") or {})
             remap = {n["id"]: uuid.uuid4().hex[:12] for n in data["nodes"]}
-            xs = [n["position"][0] for n in data["nodes"]]
-            ys = [n["position"][1] for n in data["nodes"]]
+            xs = [n["position"][0] for n in data["nodes"]] + [f.rect[0] for f in frames]
+            ys = [n["position"][1] for n in data["nodes"]] + [f.rect[1] for f in frames]
             shift = offset or QPointF(0, 0)
             if at is not None:
                 shift = QPointF(at.x() - min(xs), at.y() - min(ys))
@@ -624,27 +797,37 @@ class GraphScene(QGraphicsScene):
                         )
                     except (GraphError, KeyError):
                         pass
+            new_boxes = []
+            for f in frames:
+                f = Frame.from_dict(f.to_dict())
+                f.id = uuid.uuid4().hex[:12]
+                x, y, w, h = f.rect
+                f.rect = (round(x + shift.x(), 1), round(y + shift.y(), 1), w, h)
+                self.graph.frames[f.id] = f
+                new_boxes.append(f.id)
             self._rebuild()
             for nid in new_ids:
                 self.node_items[nid].setSelected(True)
-            self._place_clear(new_ids)
+            for fid in new_boxes:
+                self.frame_items[fid].setSelected(True)
+            self._place_clear(new_ids, new_boxes)
 
         self._edit("Paste", do)
 
     def duplicate_selected(self) -> None:
-        items = self.selected_nodes()
-        if items:
-            self._paste_data(self._copy_data(items), offset=QPointF(30, 30))
+        items, boxes = self.selected_nodes(), self.selected_boxes()
+        if items or boxes:
+            self._paste_data(self._copy_data(items, boxes), offset=QPointF(30, 30))
 
     def copy_selected(self) -> None:
         import json
 
         from qgis.PyQt.QtCore import QMimeData
 
-        items = self.selected_nodes()
-        if not items:
+        items, boxes = self.selected_nodes(), self.selected_boxes()
+        if not items and not boxes:
             return
-        text = json.dumps(self._copy_data(items))
+        text = json.dumps(self._copy_data(items, boxes))
         mime = QMimeData()
         mime.setData(CLIPBOARD_MIME, text.encode())
         mime.setText(text)
@@ -1402,7 +1585,10 @@ class GraphScene(QGraphicsScene):
 
     def nodes_bounding_rect(self, only_selected: bool = False) -> QRectF:
         items = self.selected_nodes() if only_selected else list(self.node_items.values())
+        boxes = self.selected_boxes() if only_selected else list(self.frame_items.values())
         rect = QRectF()
         for it in items:
             rect = rect.united(it.sceneBoundingRect())
+        for box in boxes:
+            rect = rect.united(box.area())
         return rect

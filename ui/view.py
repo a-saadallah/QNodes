@@ -6,10 +6,11 @@ import html
 import math
 
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QCursor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from qgis.PyQt.QtWidgets import QGraphicsPathItem, QGraphicsView, QInputDialog, QLabel, QMenu, QMessageBox
 
 from . import theme
+from .frames import COLORS, BoxItem, FrameItem
 from .help import open_help
 from .items import NodeItem, SocketItem
 from .scene import GraphScene
@@ -28,6 +29,7 @@ Ctrl + right-drag               cut links
 Ctrl+Shift+click node           show in viewer (repeat: next output)
 Shift+D · Ctrl+C / Ctrl+V       duplicate · copy / paste
 Ctrl+G · Ctrl+Alt+G             group selected · ungroup
+Ctrl+J · Shift+C                frame around selected · add comment
 Double-click group / Tab · U    edit group · back out (up)
 M · H · X / Del                 mute · collapse · delete
 Home · F                        frame all · frame selected
@@ -270,14 +272,21 @@ class GraphView(QGraphicsView):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             return  # Ctrl+right is the cut tool
         item = self.itemAt(event.pos())
-        while item is not None and not isinstance(item, NodeItem):
+        while item is not None and not isinstance(item, (NodeItem, BoxItem)):
             item = item.parentItem()
-        if isinstance(item, NodeItem) and not item.isSelected():
+        if isinstance(item, (NodeItem, BoxItem)) and not item.isSelected():
             self.gscene.clearSelection()
             item.setSelected(True)
         scene_pos = self.mapToScene(event.pos())
         menu = QMenu(self)
+        if isinstance(item, BoxItem):
+            self._box_menu(menu, item)
+            menu.exec(event.globalPos())
+            return
         menu.addAction("Add node…\tShift+A", lambda: self.open_search(event.globalPos(), scene_pos))
+        framing = "Frame selected\tCtrl+J" if self.gscene.selected_nodes() else "Add frame\tCtrl+J"
+        menu.addAction(framing, lambda: self.gscene.add_frame(scene_pos))
+        menu.addAction("Add comment\tShift+C", lambda: self.gscene.add_comment(scene_pos))
         if self.gscene.selected_nodes():
             menu.addSeparator()
             menu.addAction("Duplicate\tShift+D", self.gscene.duplicate_selected)
@@ -318,16 +327,43 @@ class GraphView(QGraphicsView):
 
     # ---- keyboard --------------------------------------------------------------------
 
+    def _own_shortcut(self, event) -> bool:
+        """Keys the editor uses that QGIS also has (F11 full screen, Ctrl+J zoom to selection)."""
+        if self.gscene.focusItem() is not None:
+            return False  # typing in a field or comment
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if event.key() == Qt.Key.Key_F11:
+            return self.full_screen_requested is not None
+        if event.key() == Qt.Key.Key_J and mods == Qt.KeyboardModifier.ControlModifier:
+            return True
+        return event.key() == Qt.Key.Key_C and mods == Qt.KeyboardModifier.ShiftModifier
+
     def event(self, event) -> bool:
         # F11 is QGIS' own full screen; while the editor has focus it means the editor's.
-        if (
-            event.type() == QEvent.Type.ShortcutOverride
-            and event.key() == Qt.Key.Key_F11
-            and self.full_screen_requested is not None
-        ):
+        if event.type() == QEvent.Type.ShortcutOverride and self._own_shortcut(event):
             event.accept()
             return True
         return super().event(event)
+
+    def _box_menu(self, menu: QMenu, item: BoxItem) -> None:
+        """Right-click on a frame or comment."""
+        boxes = self.gscene.selected_boxes() or [item]
+        if isinstance(item, FrameItem):
+            menu.addAction("Rename…\tDouble-click title", item.open_title_editor)
+            menu.addAction("Fit to the nodes inside", lambda: self.gscene.fit_frame(item))
+        else:
+            menu.addAction("Edit text\tDouble-click", item.start_edit)
+        colours = menu.addMenu("Colour")
+        for name, hex_ in COLORS.items():
+            pix = QPixmap(12, 12)
+            pix.fill(QColor(hex_))
+            colours.addAction(QIcon(pix), name.capitalize(), lambda n=name: self.gscene.set_color(boxes, n))
+        menu.addSeparator()
+        menu.addAction("Duplicate\tShift+D", self.gscene.duplicate_selected)
+        menu.addAction("Copy\tCtrl+C", self.gscene.copy_selected)
+        menu.addAction("Delete\tX", self.gscene.delete_selected)
+        if isinstance(item, FrameItem):
+            menu.addAction("(Deleting a frame keeps its nodes)").setEnabled(False)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if self.gscene.focusItem() is not None:  # typing in an inline editor
@@ -348,6 +384,10 @@ class GraphView(QGraphicsView):
             s.enter_group(picked[0])
         elif (key == Qt.Key.Key_A and shift and not ctrl) or key == Qt.Key.Key_Tab:
             self.open_search()
+        elif key == Qt.Key.Key_J and ctrl:
+            s.add_frame(self.cursor_scene_pos())
+        elif key == Qt.Key.Key_C and shift and not ctrl:
+            s.add_comment(self.cursor_scene_pos())
         elif key == Qt.Key.Key_G and ctrl and alt:
             s.ungroup_selected()
         elif key == Qt.Key.Key_G and ctrl:

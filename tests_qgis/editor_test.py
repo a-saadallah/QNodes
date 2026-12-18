@@ -1188,6 +1188,99 @@ fdock.shutdown()
 win.close()
 print("full screen ok")
 
+# --- frames and comments ---
+from qnodes.core.graph import Graph as _Graph  # noqa: E402
+from qnodes.ui.frames import TITLE_HEIGHT, CommentItem, FrameItem  # noqa: E402
+
+dock.new_graph()
+pump()
+fsc = dock.scene
+n1 = fsc.add_node("qnodes.number", QPointF(0, 0))
+n2 = fsc.add_node("qnodes.number", QPointF(0, 160))
+out = fsc.add_node("qnodes.number", QPointF(700, 0))
+fsc.clearSelection()
+n1.setSelected(True)
+n2.setSelected(True)
+view.setFocus()
+key(Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+frames = [i for i in fsc.frame_items.values() if isinstance(i, FrameItem)]
+assert len(frames) == 1, fsc.frame_items
+fr = frames[0]
+fr._editor.widget().setText("Inputs")
+fr._editor.widget().finish(True)
+pump()
+assert fr.frame.title == "Inputs"
+assert fr.area().contains(n1.sceneBoundingRect()) and fr.area().contains(n2.sceneBoundingRect())
+view.frame()
+pump()
+
+# drag the frame by its title: the nodes inside come along, one undo puts all back
+p1, p2, p3 = n1.pos(), n2.pos(), out.pos()
+grab = fr.area().topLeft() + QPointF(fr.w / 2, TITLE_HEIGHT / 2)
+fsc.clearSelection()
+drag(grab, grab + QPointF(120, 60))
+fsc.finish_animation()
+assert fr.isSelected()
+assert n1.pos() == p1 + QPointF(120, 60) and n2.pos() == p2 + QPointF(120, 60), (n1.pos(), p1)
+assert out.pos() == p3
+assert n1.node.position == (round(n1.x(), 1), round(n1.y(), 1)) and tuple(fr.frame.rect) == fr.model_rect()
+fsc.undo_stack.undo()
+pump()
+fr = fsc.frame_items[fr.frame.id]
+n1, n2 = fsc.node_items[n1.node.id], fsc.node_items[n2.node.id]
+assert n1.pos() == p1 and n2.pos() == p2 and fr.frame.title == "Inputs"
+
+# inside a frame the canvas still selects with a rectangle (the frame does not move)
+rect_before = tuple(fr.frame.rect)
+fsc.clearSelection()
+corner = fr.area().topLeft() + QPointF(8, TITLE_HEIGHT + 4)
+drag(corner, fr.area().bottomRight() - QPointF(8, 8))
+assert tuple(fr.frame.rect) == rect_before
+assert {i.node.id for i in fsc.selected_nodes()} == {n1.node.id, n2.node.id}, fsc.selectedItems()
+
+# resize from the bottom-right corner
+w, h = fr.w, fr.h
+grip = fr.area().bottomRight() - QPointF(4, 4)
+drag(grip, grip + QPointF(80, 40))
+assert abs(fr.w - (w + 80)) < 1 and abs(fr.h - (h + 40)) < 1 and fr.frame.rect[2] == round(fr.w, 1)
+
+# a comment: Shift+C, type, height follows the text
+fsc.clearSelection()
+view.setFocus()
+key(Qt.Key.Key_C, Qt.KeyboardModifier.ShiftModifier)
+notes = [i for i in fsc.frame_items.values() if isinstance(i, CommentItem)]
+assert len(notes) == 1 and notes[0].editing
+note = notes[0]
+note.text_item.setPlainText("Check the CRS first.\nThen run the full data.")
+note.finish_edit(True)
+pump()
+assert fsc.graph.frames[note.frame.id].text == "Check the CRS first.\nThen run the full data."
+assert note.h > 45 and fsc.graph.frames[note.frame.id].rect[3] == round(note.h, 1)
+fsc.set_color([note], "teal")
+assert fsc.graph.frames[note.frame.id].color == "teal"
+fsc.clearSelection()
+note.setSelected(True)
+fsc.duplicate_selected()
+pump()
+assert len([f for f in fsc.graph.frames.values() if f.kind == "comment"]) == 2
+
+# saved with the graph
+back = _Graph.from_dict(fsc.root.to_dict(), reg)
+assert {f.kind for f in back.frames.values()} == {"frame", "comment"} and len(back.frames) == 3
+
+# deleting a frame keeps its nodes
+fr = next(i for i in fsc.frame_items.values() if isinstance(i, FrameItem))
+fsc.clearSelection()
+fr.setSelected(True)
+count = len(fsc.graph.nodes)
+fsc.delete_selected()
+assert fr.frame.id not in fsc.graph.frames and len(fsc.graph.nodes) == count, (count, len(fsc.graph.nodes))
+
+# Ctrl+J and Shift+C are the editor's while it has focus (QGIS has Ctrl+J too)
+override = QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+assert view.event(override) and override.isAccepted()
+print("frames and comments ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

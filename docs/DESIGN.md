@@ -164,7 +164,9 @@ Both are versioned from day one because other people will write graphs and packs
       sockets, data-defined values (stored or linked), layers as extent/CRS, JSON codec for
       QGIS values, main-thread-only algorithms called safely from background runs
 - [x] Node groups UI (Ctrl+G, edit inside, breadcrumbs)
-- [ ] Frames / comments, reroute points
+- [x] Frames and comments (`ui/frames.py`, `Graph.frames`): editor only, saved with the graph and
+      its groups, undo / copy / paste like nodes; a frame carries what is inside when dragged
+- [ ] Reroute points
 - [x] Undo/redo, copy/paste, duplicate, mute, collapse, cut links, layer drag & drop
 - [x] Thread-safe runs: each run gets its own copies of project layers; results are
       handed between threads explicitly; runs never overlap (see `qgis_nodes/runtime.py`)
@@ -185,6 +187,7 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Drop a node onto a link to insert it; add-node search grouped by topic
 - [x] Nodes make room (`core/layout.py`): an insert pushes the nodes after it right; nodes under
       a dropped / added node slide away; pastes land in free space. One undo step, can be switched off
+- [x] Editor full screen (F11) and a real window when floating (maximize, snap, second screens)
 - [x] QGIS 4.4 (Qt 6.11) on Windows: every QGIS test passes, and the desktop app loads the
       plugin, runs a graph and unloads it
 - [ ] Checked by hand on Linux and macOS (CI runs the tests on Linux with QGIS 3.28, 3.40 and
