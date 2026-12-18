@@ -22,6 +22,7 @@ from qgis.PyQt.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -49,6 +50,7 @@ from ..qgis_nodes.tool_settings import tool_config
 from . import theme
 from .graphbar import GraphBar, full_screen_icon, icon, plugin_icon, tool_icon
 from .help import open_help
+from .region import PreviewRegion
 from .scene import GraphScene
 from .task import GraphTask
 from .view import SHORTCUTS, GraphView
@@ -127,8 +129,11 @@ class QNodesDock(QDockWidget):
         self._debounce.setInterval(400)
         self._debounce.timeout.connect(lambda: self.run(RunMode.AUTO))
 
+        self.region = PreviewRegion(iface, self)
+        self.region.changed.connect(self._region_changed)
         self._build_ui()
         self._add_tab(workspace.next_default_name([]), Graph(registry))
+        self._sync_region_ui()
         self.topLevelChanged.connect(self._floating_changed)
         self.installEventFilter(self)  # the floating window's own title bar: see eventFilter
         for grip in self._grips:
@@ -250,6 +255,23 @@ class QNodesDock(QDockWidget):
         self.fraction_spin.setDecimals(1)
         self.fraction_spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.fraction_spin.setFixedWidth(72)
+        self.region_btn = self._tool_button("", "mActionSelectRectangle.svg", "", "QNodesRegion")
+        self.region_btn.setCheckable(True)
+        self.region_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        region_menu = QMenu(self.region_btn)
+        region_menu.addAction(icon("mActionSelectRectangle.svg"), "Draw region on the map…", self.draw_region)
+        region_menu.addAction(icon("mActionPan.svg"), "Use the current map view", self.region_from_map_view)
+        self._zoom_region = region_menu.addAction(
+            icon("mActionZoomToArea.svg"), "Zoom to the region", self.region.zoom_to
+        )
+        region_menu.addSeparator()
+        self._clear_region = region_menu.addAction(
+            icon("mActionDeleteSelected.svg"),
+            "Clear the region (back to a share around the middle)",
+            self.region.clear,
+        )
+        self.region_btn.setMenu(region_menu)
+        self.region_btn.clicked.connect(lambda *_: self.draw_region())
 
         self.settings_btn = self._tool_button(
             "", "mActionOptions.svg", "Settings: where external tools are installed"
@@ -285,6 +307,7 @@ class QNodesDock(QDockWidget):
         bar.addWidget(sample)
         bar.addWidget(self.mode_combo)
         bar.addWidget(self.fraction_spin)
+        self._region_action = bar.addWidget(self.region_btn)
         spacer = QWidget()
         self._grips = [self.graph_bar, bar, spacer]  # empty space that moves the floating window
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -713,8 +736,61 @@ class QNodesDock(QDockWidget):
             return SamplingSettings.full()
         if mode == SamplingMode.FIRST_N:
             return SamplingSettings(mode=mode, first_n=self._first_n)
-        # TODO(phase 1): "draw region" map tool sets region + region_crs.
+        if mode == SamplingMode.REGION and self.region.is_set:
+            return SamplingSettings(
+                mode=mode, fraction=self._share / 100.0, region=self.region.rect, region_crs=self.region.crs
+            )
         return SamplingSettings(mode=mode, fraction=self._share / 100.0)
+
+    # ---- the drawn preview region ---------------------------------------------------------
+
+    def draw_region(self) -> None:
+        """Drag a rectangle on the map: previews only use the data inside it."""
+        self._set_region_mode()
+        if self.region.draw():
+            self._message("Drag a rectangle on the map: previews use only the data inside it.")
+        else:
+            self._message("There is no map to draw on.")
+        self._sync_region_ui()
+
+    def region_from_map_view(self) -> None:
+        self._set_region_mode()
+        self.region.use_map_view()
+
+    def _set_region_mode(self) -> None:
+        index = self.mode_combo.findData(SamplingMode.REGION.value)
+        if index >= 0 and self.mode_combo.currentIndex() != index:
+            self.mode_combo.setCurrentIndex(index)
+
+    def _region_changed(self) -> None:
+        self._sync_region_ui()
+        self._project_dirty()
+        self.graph_changed()
+
+    def _sync_region_ui(self) -> None:
+        mode = SamplingMode(self.mode_combo.currentData())
+        drawn = self.region.is_set
+        on_region = mode == SamplingMode.REGION
+        self._region_action.setVisible(on_region)
+        self.region.show(on_region)
+        self.region_btn.setChecked(drawn or self.region.drawing)
+        self._zoom_region.setEnabled(drawn)
+        self._clear_region.setEnabled(drawn)
+        if drawn:
+            tip = "<b>Previews use the drawn region</b> (dashed on the map). Click: draw again; arrow: more."
+        else:
+            tip = (
+                "<b>Draw the preview region on the map</b>: previews use only the data inside it.<br>"
+                "Without one, previews take a box around the middle of each input."
+            )
+        self.region_btn.setToolTip(tip)
+        if not self.fraction_spin.property("counts"):
+            self.fraction_spin.setEnabled(mode != SamplingMode.NONE and not (on_region and drawn))
+            self.fraction_spin.setToolTip(
+                "Not used: the drawn region decides"
+                if on_region and drawn
+                else "Share of the features (rasters: of the area) used for previews"
+            )
 
     def _sampling_changed(self, *_):
         """The box next to the mode is a share (%) or, for "First N features", a count."""
@@ -742,6 +818,7 @@ class QNodesDock(QDockWidget):
         else:
             self._share = spin.value()
         spin.setEnabled(mode != SamplingMode.NONE)
+        self._sync_region_ui()
         self.graph_changed()
 
     def _live_toggled(self, on: bool) -> None:
@@ -1186,6 +1263,7 @@ class QNodesDock(QDockWidget):
 
     def shutdown(self) -> None:
         """Plugin unload / QGIS exit: stop runs and free cached layers safely."""
+        self.region.dispose()
         self.cancel()
         if self.task is not None:
             self.task.waitForFinished(5000)
@@ -1367,6 +1445,7 @@ class QNodesDock(QDockWidget):
     def write_to_project(self, *_):
         project = QgsProject.instance()
         project.writeEntry(PROJECT_SCOPE, "graphs", json.dumps(self.workspace_data()))
+        self.region.write(project, PROJECT_SCOPE)
         for tab in self.tabs:  # reopening the project does not ask about your own graphs
             if tab.trusted:
                 self._remember_trust(tab)
@@ -1395,6 +1474,8 @@ class QNodesDock(QDockWidget):
             self._add_tab(workspace.next_default_name([]), self.default_graph(), activate=False)
         self.active = None
         self.activate(active if active < len(self.tabs) else 0)
+        self.region.read(project, PROJECT_SCOPE)
+        self._sync_region_ui()
 
     def _reset_tabs(self) -> None:
         """Forget every graph (the previous project's preview layers are gone with it)."""

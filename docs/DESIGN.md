@@ -158,7 +158,7 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Node editor: node items, sockets coloured by type, link dragging, inline value widgets
 - [x] Add-node search menu (Shift+A / Tab), link-drag search for fitting nodes
 - [x] Node status badges (cached / running / blocked / error / preview), timings
-- [ ] "Draw preview region" map tool
+- [x] "Draw preview region" map tool (`ui/region.py`): drawn or the map view, shown on the canvas, saved in the project
 - [x] Field / band pickers from the upstream layer, expression builder with upstream fields
 - [x] Every Processing parameter type: QGIS's own parameter panel per node, multi-input
       sockets, data-defined values (stored or linked), layers as extent/CRS, JSON codec for

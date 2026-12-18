@@ -26,3 +26,8 @@ NO_GEOMETRY = _first(
 
 QGIS_VERSION_INT = Qgis.QGIS_VERSION_INT if hasattr(Qgis, "QGIS_VERSION_INT") else 0
 IS_QGIS4 = QGIS_VERSION_INT >= 40000
+
+POLYGON_GEOMETRY = _first(
+    lambda: Qgis.GeometryType.Polygon,  # 3.30+ / 4.x
+    lambda: __import__("qgis.core", fromlist=["QgsWkbTypes"]).QgsWkbTypes.PolygonGeometry,  # 3.28
+)

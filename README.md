@@ -7,8 +7,8 @@ you can try things on big datasets in seconds, then run the full data once you'r
 Nothing is written to disk until you export.
 
 - Every QGIS Processing algorithm is available as a node (native, GDAL, GRASS, PDAL, SAGA, ...)
-- **Live / Run preview / Run full**, with a preview sample: a shared region, a random %, the
-  first N features, or lower resolution
+- **Live / Run preview / Run full**, with a preview sample: a shared region (automatic, or drawn
+  on the map / taken from the map view), a random %, the first N features, or lower resolution
 - Runs are made for the outputs: only nodes connected to a Viewer or Export node run.
   After an edit only the edited node and what follows it re-run; everything else, including
   viewers already on the map, comes from the cache. A new graph starts with a Viewer and an
