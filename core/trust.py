@@ -52,8 +52,15 @@ def _value_text(value: Any) -> str:
     return text if len(text) <= 120 else text[:117] + "…"
 
 
-def node_risk(type_id: str, values: dict[str, Any], manifests: dict[str, Any]) -> str:
+def node_risk(
+    type_id: str,
+    values: dict[str, Any],
+    manifests: dict[str, Any],
+    python_nodes: dict[str, str] | None = None,
+) -> str:
     """Plain-words description of what needs trust for one node ("" when nothing does)."""
+    if python_nodes and type_id in python_nodes:
+        return f"runs a Python node installed on this computer ({python_nodes[type_id]})"
     if type_id in manifests:
         manifest = manifests[type_id]
         return f"runs the external program of '{getattr(manifest, 'label', type_id)}'"
@@ -84,12 +91,13 @@ def node_risk(type_id: str, values: dict[str, Any], manifests: dict[str, Any]) -
 def risks(graph: Graph, registry: NodeRegistry, node_ids: list[str] | None = None) -> list[Risk]:
     """The nodes among `node_ids` (default: all) that need trust, in graph order."""
     manifests = getattr(registry, "manifests", {}) or {}
+    python_nodes = getattr(registry, "python_nodes", {}) or {}
     out = []
     for nid in node_ids if node_ids is not None else list(graph.nodes):
         node = graph.nodes.get(nid)
         if node is None or node.muted:
             continue
-        what = node_risk(node.type_id, node.values, manifests)
+        what = node_risk(node.type_id, node.values, manifests, python_nodes)
         if what:
             label = registry.get(node.type_id).label if node.type_id in registry else node.type_id
             out.append(Risk(nid, node.label or label, what))

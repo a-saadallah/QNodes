@@ -64,6 +64,7 @@ click **?** in the toolbar, or use *Plugins › QNodes › QNodes Help*. It open
 | No overlapping nodes | Drop or add a node on top of others and they slide out of the way; pasted nodes land in free space (Settings › *Make room for nodes*) |
 | Cut links | **Ctrl + right-drag** across them |
 | Per-feature values (field nodes) | **Attribute**, **Geometry Value**, **Field Math**, **Compare**, **Logic**, **Switch**, **Expression**: a chain becomes one QGIS expression (shown on the node) for *Extract by expression*, *Field calculator* or any data-defined value such as a per-feature Buffer distance |
+| Your own nodes in Python | Arrow next to ⚙ Settings › *New Python node file…*: a file with two examples in `<QGIS profile>/qnodes/nodes/`. Each function with `@node(...)` (from `qnodes.sdk`) is a node with sockets, value fields, previews and caching; `ctx.run("native:buffer", ...)` runs Processing inside it. Saving the file reloads it at once. Team nodes: the `nodes` folder of the team library. See `sdk.py` |
 | Reroute points | Double-click a link (or **Shift + right-drag** across links) for a dot that routes it; drag it, link on from it; **X** removes it and keeps the link. Never runs |
 | Frames and comments | **Ctrl+J** puts a coloured, titled frame around the selected nodes: drag its title to move it with everything inside, its corner to resize; right-click for colour and *Fit to the nodes inside*. **Shift+C** adds a comment (a note). Both are saved with the graph and never run |
 | Full screen, second screen | <img src="ui/full_screen.svg" width="16" alt=""> button or **F11**: the editor fills the screen it is on (**F11**/**Esc** puts it back); drag the empty space of its bars to move it to another screen. Floated, the editor is a normal window: drag its title bar or empty bar space (also out of maximized, to another screen, or to snap), double-click to maximize; *Dock back* in the toolbar returns it to QGIS |
@@ -141,7 +142,8 @@ __init__.py        classFactory() for QGIS
 qnodes.py          plugin class: menu, toolbar button, dock
 metadata.txt       plugin metadata
 compat.py          Qt5/Qt6 and QGIS 3/4 shims
-core/              engine, graph, sampling, manifests (pure Python, no QGIS)
+core/              engine, graph, sampling, manifests, Python node loader (pure Python, no QGIS)
+sdk.py             the Python node SDK (@node, Input, Output)
 qgis_nodes/        Processing nodes, layer inputs, viewer, export
 ui/                dock, editor, background task
 nodepacks/         bundled external tool manifests

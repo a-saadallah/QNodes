@@ -22,6 +22,7 @@
     font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.88em;
   }
   code { background: #2c2c2c; padding: 1px 5px; border-radius: 4px; color: #e8c27a; }
+  pre.code { background: #2c2c2c; padding: 10px 12px; border-radius: 6px; color: #e8c27a; overflow-x: auto; font-size: 12px; }
   kbd {
     display: inline-block; background: #3a3a3a; color: #f0f0f0; padding: 0 6px; min-width: 1.6em;
     text-align: center; border-radius: 4px; border: 1px solid #222; border-bottom-width: 2px;
@@ -243,7 +244,7 @@ to no output are skipped, so you can keep unfinished branches on the canvas.</di
   <tr><td><span class="call">5</span></td><td>Live</td><td>When on (green), the graph re-runs on the preview sample shortly after every change.</td></tr>
   <tr><td><span class="call">6</span></td><td>Sample</td><td>How the preview sample is taken and how big it is. See <a href="#sampling">Preview sampling</a>.</td></tr>
   <tr><td><span class="call">7</span></td><td>Frame all · Settings · Help</td><td>Zoom to show every node · where external tools are installed
-    (see <a href="#external">External tools</a>) · open this help (hover it for a shortcut list).</td></tr>
+    (see <a href="#external">External tools</a>); its arrow: new Python node file, open the folder, reload (see <a href="#python-nodes">Python nodes</a>) · open this help (hover it for a shortcut list).</td></tr>
   <tr><td><span class="call">8</span></td><td>Canvas</td><td>Where you build the graph. See <a href="#nodes">Nodes</a> and <a href="#keys">Keyboard &amp; mouse</a>.</td></tr>
   <tr><td><span class="call">9</span></td><td>Status bar</td><td>The dot shows the state of the last run (colours below), followed by a summary: how
     many nodes ran, how many were reused from the cache, and an estimate for a full run. While a run is going it shows the node being
@@ -775,8 +776,70 @@ small YAML files that describe the tool's inputs, outputs and command line. No p
 </section>
 
 <!-- ======================================================================= -->
+<section id="python-nodes" data-title="Python nodes">
+<h2><span class="n">15</span>Python nodes</h2>
+<p>Write your own nodes in Python: a function with <code>@node</code> becomes a node in <b>Add node</b>, with sockets, value fields,
+previews, caching and Stop, like any other node.</p>
+<ul>
+  <li><b>Start</b>: arrow next to <b>⚙ Settings</b> › <i>New Python node file…</i>. QNodes writes a file with two working examples to
+    <code>&lt;QGIS profile&gt;/qnodes/nodes/</code> and shows it in the file manager. Open it in your editor (VS Code, Notepad++, …).</li>
+  <li><b>Saving the file is enough</b>: QNodes loads it again at once and updates the nodes in every graph. A changed file also
+    throws away the cached results of its nodes.</li>
+  <li><b>Team nodes</b>: <code>.py</code> files in the <code>nodes</code> folder inside the team library folder (set in Settings)
+    load for everyone. Files whose name starts with <code>_</code> are skipped.</li>
+  <li>A file with a mistake is skipped with a message in the log naming the file and line; the other files still load.
+    A node whose file is gone shows as missing (red header) and keeps its links.</li>
+</ul>
+<pre class="code">from qgis.core import QgsFeatureRequest
+from qnodes.sdk import INTEGER, NUMBER, VECTOR, Input, Output, node
+
+@node(
+    &quot;my.keep_largest&quot;,               # unique id: graphs refer to the node by it
+    &quot;Keep largest&quot;,
+    category=&quot;My nodes&quot;,
+    inputs=[Input(&quot;layer&quot;, VECTOR), Input(&quot;count&quot;, INTEGER, default=10, min=1)],
+    outputs=[Output(&quot;layer&quot;, VECTOR)],
+)
+def keep_largest(ctx, layer, count):
+    &quot;&quot;&quot;The features with the largest area.&quot;&quot;&quot;
+    areas = sorted(((f.geometry().area(), f.id()) for f in layer.getFeatures()), reverse=True)
+    keep = [fid for _, fid in areas[:count]]
+    return layer.materialize(QgsFeatureRequest().setFilterFids(keep))
+
+@node(&quot;my.buffer_dissolve&quot;, inputs=[Input(&quot;layer&quot;, VECTOR), Input(&quot;distance&quot;, NUMBER, default=10.0)],
+      outputs=[Output(&quot;layer&quot;, VECTOR)])
+def buffer_dissolve(ctx, layer, distance):
+    buffered = ctx.run(&quot;native:buffer&quot;, INPUT=layer, DISTANCE=distance)[&quot;OUTPUT&quot;]
+    return ctx.run(&quot;native:dissolve&quot;, INPUT=buffered)[&quot;OUTPUT&quot;]</pre>
+<table>
+  <tr><th>What</th><th>How</th></tr>
+  <tr><td>The function</td><td>Gets <code>ctx</code> and one argument per input (same names). Returns the value of its output, a tuple
+    (several outputs, in order) or a dict by output name.</td></tr>
+  <tr><td>Types</td><td><code>VECTOR RASTER POINTCLOUD MESH NUMBER INTEGER BOOL STRING FIELD CRS EXTENT FILE ANY</code>. Layers come
+    as QGIS layer objects, CRS as <code>QgsCoordinateReferenceSystem</code>, extents as rectangles, a <code>FIELD</code> as expression text.</td></tr>
+  <tr><td><code>Input(…)</code> options</td><td><code>default</code>, <code>optional</code>, <code>label</code>, <code>choices=[…]</code> (a menu),
+    <code>min</code>/<code>max</code>, <code>field_of="layer"</code> (pick a field of that input's layer),
+    <code>expression_of="layer"</code> (expression builder), <code>file="open"|"save"|"folder"</code>, <code>multi=True</code>
+    (any number of links, a list), <code>multiline</code>, <code>advanced</code>.</td></tr>
+  <tr><td><code>ctx</code></td><td><code>ctx.run(id, PARAM=value…)</code> runs a Processing algorithm and returns its outputs
+    (layers as objects) · <code>ctx.log(text)</code> · <code>ctx.progress(percent)</code> · <code>ctx.is_canceled()</code> (Stop pressed:
+    return early) · <code>ctx.is_preview</code> · <code>ctx.temp_dir</code>.</td></tr>
+  <tr><td><code>@node(…)</code> options</td><td><code>category</code> (where it shows in Add node), <code>description</code> (default: the
+    docstring), <code>manual=True</code> (only runs on Run or a ▶ click, for slow nodes), <code>full_only=True</code> (never on preview data,
+    e.g. it writes files), <code>main_thread=True</code> (needs the QGIS project or the map; slower), <code>version</code>.</td></tr>
+</table>
+<ul>
+  <li>Nodes run in the background. Do not touch the project, the map canvas or project layers there; use <code>main_thread=True</code> when
+    you must. Return new layers rather than changing input layers.</li>
+  <li>Graphs store only the node id, never code. A graph from a project or file that uses Python nodes asks once before running them,
+    like external tools.</li>
+  <li>The full reference is in <code>sdk.py</code> in the plugin folder.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="faq" data-title="Troubleshooting">
-<h2><span class="n">15</span>Troubleshooting</h2>
+<h2><span class="n">16</span>Troubleshooting</h2>
 <h3>Nothing happens when I press Run</h3>
 <p>Only nodes connected to a <b>Viewer</b> or <b>Export</b> run. The status bar says "Nothing to run" in that case. Connect your last node
 to the Viewer, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click it.</p>
@@ -801,7 +864,7 @@ Statistics, counts and anything that depends on neighbours can differ. Use Run f
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossary">
-<h2><span class="n">16</span>Glossary</h2>
+<h2><span class="n">17</span>Glossary</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>A workflow: nodes and the links between them. A project can have several.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>One step: a layer, a value, a tool, a Viewer or an Export.</td></tr>

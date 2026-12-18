@@ -22,6 +22,7 @@
     font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.88em;
   }
   code { background: #2c2c2c; padding: 1px 5px; border-radius: 4px; color: #e8c27a; }
+  pre.code { background: #2c2c2c; padding: 10px 12px; border-radius: 6px; color: #e8c27a; overflow-x: auto; font-size: 12px; }
   kbd {
     display: inline-block; background: #3a3a3a; color: #f0f0f0; padding: 0 6px; min-width: 1.6em;
     text-align: center; border-radius: 4px; border: 1px solid #222; border-bottom-width: 2px;
@@ -246,7 +247,7 @@ keiner Ausgabe führen, werden übersprungen. So könnt ihr unfertige Zweige auf
   <tr><td><span class="call">5</span></td><td><b>Live</b></td><td>Wenn eingeschaltet (grün), rechnet der Graph kurz nach jeder Änderung auf der Stichprobe neu.</td></tr>
   <tr><td><span class="call">6</span></td><td><b>Sample</b></td><td>Wie die Stichprobe gezogen wird und wie groß sie ist. Siehe <a href="#sampling">Stichproben</a>.</td></tr>
   <tr><td><span class="call">7</span></td><td>Alles zeigen · Einstellungen · Hilfe</td><td>Auf alle Nodes zoomen · wo externe Programme installiert sind
-    (siehe <a href="#external">Externe Programme</a>) · diese Hilfe öffnen (Maus darüber zeigt eine Liste der Tastenkürzel).</td></tr>
+    (siehe <a href="#external">Externe Programme</a>); sein Pfeil: neue Python-Node-Datei, Ordner öffnen, neu laden (siehe <a href="#python-nodes">Python-Nodes</a>) · diese Hilfe öffnen (Maus darüber zeigt eine Liste der Tastenkürzel).</td></tr>
   <tr><td><span class="call">8</span></td><td>Arbeitsfläche</td><td>Hier baut ihr den Graphen. Siehe <a href="#nodes">Nodes</a> und <a href="#keys">Tastatur &amp; Maus</a>.</td></tr>
   <tr><td><span class="call">9</span></td><td>Statusleiste</td><td>Der Punkt zeigt den Zustand des letzten Laufs (Farben unten), danach eine Zusammenfassung: wie viele
     Nodes gerechnet haben, wie viele aus dem Cache kamen, und eine Schätzung für einen vollen Lauf. Während eines Laufs zeigt sie den
@@ -783,8 +784,70 @@ kleine YAML-Dateien, die Eingänge, Ausgänge und Befehlszeile des Programms bes
 </section>
 
 <!-- ======================================================================= -->
+<section id="python-nodes" data-title="Python-Nodes">
+<h2><span class="n">15</span>Python-Nodes</h2>
+<p>Eigene Nodes in Python schreiben: eine Funktion mit <code>@node</code> wird ein Node unter <b>Add node</b>, mit Sockets, Wertfeldern,
+Vorschau, Cache und Stop wie jeder andere Node.</p>
+<ul>
+  <li><b>Anfangen</b>: Pfeil neben <b>⚙ Einstellungen</b> › <i>New Python node file…</i>. QNodes legt eine Datei mit zwei funktionierenden
+    Beispielen in <code>&lt;QGIS-Profil&gt;/qnodes/nodes/</code> an und zeigt sie im Dateimanager. Öffnet sie in eurem Editor (VS Code, Notepad++, …).</li>
+  <li><b>Speichern genügt</b>: QNodes lädt die Datei sofort neu und aktualisiert die Nodes in allen Graphen. Eine geänderte Datei
+    verwirft auch die zwischengespeicherten Ergebnisse ihrer Nodes.</li>
+  <li><b>Team-Nodes</b>: <code>.py</code>-Dateien im Ordner <code>nodes</code> im Team-Bibliotheksordner (in den Einstellungen) werden
+    bei allen geladen. Dateien, deren Name mit <code>_</code> beginnt, werden übersprungen.</li>
+  <li>Eine Datei mit einem Fehler wird übersprungen; das Log nennt Datei und Zeile. Die anderen Dateien laden trotzdem.
+    Ein Node, dessen Datei fehlt, erscheint als fehlend (roter Kopf) und behält seine Verbindungen.</li>
+</ul>
+<pre class="code">from qgis.core import QgsFeatureRequest
+from qnodes.sdk import INTEGER, NUMBER, VECTOR, Input, Output, node
+
+@node(
+    &quot;my.keep_largest&quot;,               # unique id: graphs refer to the node by it
+    &quot;Keep largest&quot;,
+    category=&quot;My nodes&quot;,
+    inputs=[Input(&quot;layer&quot;, VECTOR), Input(&quot;count&quot;, INTEGER, default=10, min=1)],
+    outputs=[Output(&quot;layer&quot;, VECTOR)],
+)
+def keep_largest(ctx, layer, count):
+    &quot;&quot;&quot;The features with the largest area.&quot;&quot;&quot;
+    areas = sorted(((f.geometry().area(), f.id()) for f in layer.getFeatures()), reverse=True)
+    keep = [fid for _, fid in areas[:count]]
+    return layer.materialize(QgsFeatureRequest().setFilterFids(keep))
+
+@node(&quot;my.buffer_dissolve&quot;, inputs=[Input(&quot;layer&quot;, VECTOR), Input(&quot;distance&quot;, NUMBER, default=10.0)],
+      outputs=[Output(&quot;layer&quot;, VECTOR)])
+def buffer_dissolve(ctx, layer, distance):
+    buffered = ctx.run(&quot;native:buffer&quot;, INPUT=layer, DISTANCE=distance)[&quot;OUTPUT&quot;]
+    return ctx.run(&quot;native:dissolve&quot;, INPUT=buffered)[&quot;OUTPUT&quot;]</pre>
+<table>
+  <tr><th>Was</th><th>Wie</th></tr>
+  <tr><td>Die Funktion</td><td>Bekommt <code>ctx</code> und ein Argument pro Eingang (gleiche Namen). Gibt den Wert ihres Ausgangs zurück,
+    ein Tupel (mehrere Ausgänge, in Reihenfolge) oder ein Dict nach Ausgangsnamen.</td></tr>
+  <tr><td>Typen</td><td><code>VECTOR RASTER POINTCLOUD MESH NUMBER INTEGER BOOL STRING FIELD CRS EXTENT FILE ANY</code>. Layer kommen als
+    QGIS-Layer-Objekte, KBS als <code>QgsCoordinateReferenceSystem</code>, Ausdehnungen als Rechtecke, ein <code>FIELD</code> als Ausdruckstext.</td></tr>
+  <tr><td><code>Input(…)</code>-Optionen</td><td><code>default</code>, <code>optional</code>, <code>label</code>, <code>choices=[…]</code> (ein Menü),
+    <code>min</code>/<code>max</code>, <code>field_of="layer"</code> (ein Feld des Layers dieses Eingangs wählen),
+    <code>expression_of="layer"</code> (Ausdrucks-Editor), <code>file="open"|"save"|"folder"</code>, <code>multi=True</code>
+    (beliebig viele Verbindungen, eine Liste), <code>multiline</code>, <code>advanced</code>.</td></tr>
+  <tr><td><code>ctx</code></td><td><code>ctx.run(id, PARAM=wert…)</code> führt einen Processing-Algorithmus aus und gibt seine Ausgaben zurück
+    (Layer als Objekte) · <code>ctx.log(text)</code> · <code>ctx.progress(prozent)</code> · <code>ctx.is_canceled()</code> (Stop gedrückt:
+    früh zurückkehren) · <code>ctx.is_preview</code> · <code>ctx.temp_dir</code>.</td></tr>
+  <tr><td><code>@node(…)</code>-Optionen</td><td><code>category</code> (wo er unter Add node erscheint), <code>description</code> (Standard: der
+    Docstring), <code>manual=True</code> (läuft nur bei Run oder ▶-Klick, für langsame Nodes), <code>full_only=True</code> (nie mit
+    Vorschaudaten, z. B. wenn er Dateien schreibt), <code>main_thread=True</code> (braucht das QGIS-Projekt oder die Karte; langsamer), <code>version</code>.</td></tr>
+</table>
+<ul>
+  <li>Nodes laufen im Hintergrund. Projekt, Kartenansicht und Projekt-Layer dort nicht anfassen; wenn nötig <code>main_thread=True</code>.
+    Neue Layer zurückgeben, statt Eingangs-Layer zu ändern.</li>
+  <li>Graphen speichern nur die Node-ID, nie Code. Ein Graph aus einem Projekt oder einer Datei, der Python-Nodes nutzt, fragt einmal nach,
+    bevor er sie ausführt, wie bei externen Programmen.</li>
+  <li>Die vollständige Referenz steht in <code>sdk.py</code> im Plugin-Ordner.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
 <section id="faq" data-title="Fehlerbehebung">
-<h2><span class="n">15</span>Fehlerbehebung</h2>
+<h2><span class="n">16</span>Fehlerbehebung</h2>
 <h3>Beim Drücken von Run passiert nichts</h3>
 <p>Es laufen nur Nodes, die mit einem <b>Viewer</b> oder <b>Export</b> verbunden sind. Die Statusleiste zeigt dann „Nothing to run“. Verbindet euren
 letzten Node mit dem Viewer oder klickt ihn mit <kbd>Strg</kbd>+<kbd>Shift</kbd> an.</p>
@@ -810,7 +873,7 @@ einen Teil der Objekte. Statistiken, Anzahlen und alles, was von Nachbarn abhän
 
 <!-- ======================================================================= -->
 <section id="glossary" data-title="Glossar">
-<h2><span class="n">16</span>Glossar</h2>
+<h2><span class="n">17</span>Glossar</h2>
 <table>
   <tr><td class="key"><b>Graph</b></td><td>Ein Arbeitsablauf: Nodes und die Verbindungen zwischen ihnen. Ein Projekt kann mehrere haben.</td></tr>
   <tr><td class="key"><b>Node</b></td><td>Ein Schritt: ein Layer, ein Wert, ein Werkzeug, ein Viewer oder ein Export.</td></tr>

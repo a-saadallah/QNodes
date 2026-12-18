@@ -205,7 +205,9 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Groups of the library as Processing algorithms (Processing Toolbox › QNodes; batch mode,
       Model Builder, Python), `qgis_nodes/processing_provider.py`; a whole graph in one click
       (`core/graphtool.py`: layer inputs -> parameters, viewers/exports -> outputs, chosen values)
-- [ ] Python node SDK
+- [x] Python node SDK (`sdk.py`, `core/pynodes.py`, `qgis_nodes/python_nodes.py`): `@node` functions in
+      `.py` files (own folder and the team library's `nodes` folder) are node types; reloaded on save
+      (the file hash is part of the cache key); `ctx.run` for Processing; optional main thread; trust prompt
 
 **Phase 3: external tools**
 - [x] Manifest format, per-OS executables, safe command building, output streaming

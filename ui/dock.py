@@ -9,8 +9,8 @@ import time
 from dataclasses import dataclass
 
 from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
-from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSlot
-from qgis.PyQt.QtGui import QKeySequence
+from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, pyqtSlot
+from qgis.PyQt.QtGui import QDesktopServices, QKeySequence
 from qgis.PyQt.QtWidgets import (
     QApplication,
     QComboBox,
@@ -43,7 +43,7 @@ from ..core import nodegroups, trust, workspace
 from ..core.engine import Engine, RunMode, Status
 from ..core.graph import Graph, GraphError, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
-from ..qgis_nodes import runtime, styling
+from ..qgis_nodes import python_nodes, runtime, styling
 from ..qgis_nodes.io_nodes import EXPORT_TYPE_ID, VIEWER_TYPE_ID
 from ..qgis_nodes.style_nodes import STYLE_TYPES
 from ..qgis_nodes.tool_settings import tool_config
@@ -101,6 +101,24 @@ class GraphTab:
     declined: str = ""  # fingerprint the user said no to: live runs do not ask again
 
 
+def reveal_file(path: str) -> None:
+    """Show a file in the system file manager (selected where the system can), without
+    opening it: a .py file opened by the system could run instead of opening in an editor."""
+    import subprocess
+    import sys
+
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])  # noqa: S603,S607
+            return
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])  # noqa: S603,S607
+            return
+    except OSError:
+        pass
+    QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+
 class QNodesDock(QDockWidget):
     def __init__(self, iface, registry, parent=None) -> None:
         super().__init__("QNodes", parent)
@@ -131,6 +149,8 @@ class QNodesDock(QDockWidget):
 
         self.region = PreviewRegion(iface, self)
         self.region.changed.connect(self._region_changed)
+        self.python_watcher = python_nodes.Watcher(registry, self)  # reloads node files when saved
+        self.python_watcher.reloaded.connect(self._python_reloaded)
         self._build_ui()
         self._add_tab(workspace.next_default_name([]), Graph(registry))
         self._sync_region_ui()
@@ -274,8 +294,18 @@ class QNodesDock(QDockWidget):
         self.region_btn.clicked.connect(lambda *_: self.draw_region())
 
         self.settings_btn = self._tool_button(
-            "", "mActionOptions.svg", "Settings: where external tools are installed"
+            "", "mActionOptions.svg", "Settings: where external tools are installed · Python nodes (arrow)"
         )
+        self.settings_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        settings_menu = QMenu(self.settings_btn)
+        settings_menu.addAction(icon("mActionOptions.svg"), "Settings…", self.open_settings)
+        settings_menu.addSeparator()
+        settings_menu.addAction(icon("mIconPythonFile.svg"), "New Python node file…", self.new_python_nodes)
+        settings_menu.addAction(
+            icon("mActionFileOpen.svg"), "Open the Python nodes folder", self.open_python_folder
+        )
+        settings_menu.addAction(icon("mActionRefresh.svg"), "Reload Python nodes", self.reload_python_nodes)
+        self.settings_btn.setMenu(settings_menu)
         self.frame_btn = self._tool_button("", "mActionZoomFullExtent.svg", "Frame all nodes (Home)")
         self.tool_btn = self._tool_button(
             "",
@@ -335,7 +365,7 @@ class QNodesDock(QDockWidget):
         )
         self.frame_btn.clicked.connect(lambda: self.view.frame())
         self.help_btn.clicked.connect(self.show_help)
-        self.settings_btn.clicked.connect(self.open_settings)
+        self.settings_btn.clicked.connect(lambda *_: self.open_settings())
         return bar
 
     def _build_status_bar(self) -> QWidget:
@@ -393,9 +423,42 @@ class QNodesDock(QDockWidget):
         if saved:
             self.engine.config = tool_config()
             self.engine.failures.clear()  # tools that failed for a missing path may work now
+            self.python_watcher.reload()  # the team folder may have changed
             self._message("Settings saved")
             self.graph_changed()
         return saved
+
+    # ---- Python nodes ----------------------------------------------------------------
+
+    def _python_reloaded(self, errors: list) -> None:
+        """Node files changed: show the new node types in every graph."""
+        self.engine.failures.clear()
+        for tab in self.tabs:
+            tab.scene._rebuild()
+        count = len(self.registry.python_nodes)
+        if errors:
+            self._message(f"Python nodes: {len(errors)} file problem(s), see the log. {errors[0]}")
+            for e in errors:
+                self._log(f"Python nodes: {e}", error=True)
+        else:
+            self._message(f"Python nodes loaded ({count})")
+        self.graph_changed()
+
+    def reload_python_nodes(self) -> list:
+        return self.python_watcher.reload()
+
+    def new_python_nodes(self):
+        """A node file from the template in your folder, shown in the file manager."""
+        path = python_nodes.new_file()
+        self.python_watcher.reload()
+        reveal_file(str(path))
+        self._message(f"New node file: {path}. Open it in your editor; QNodes reloads it when you save.")
+        return path
+
+    def open_python_folder(self) -> None:
+        folder = python_nodes.user_nodes_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def show_help(self, section: str = "") -> None:
         if not open_help(section):
@@ -1264,6 +1327,7 @@ class QNodesDock(QDockWidget):
     def shutdown(self) -> None:
         """Plugin unload / QGIS exit: stop runs and free cached layers safely."""
         self.region.dispose()
+        self.python_watcher.stop()
         self.cancel()
         if self.task is not None:
             self.task.waitForFinished(5000)

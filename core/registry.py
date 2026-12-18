@@ -91,6 +91,7 @@ class NodeRegistry:
     def __init__(self) -> None:
         self._types: dict[str, NodeType] = {}
         self.manifests: dict[str, Any] = {}  # tool node id -> ToolManifest (for the settings dialog)
+        self.python_nodes: dict[str, str] = {}  # Python node id -> its file (core/pynodes.py)
         # Preview sampling of what a node without inputs makes (random points, grids):
         # (ctx, node_type, outputs) -> outputs. Set by the host (QGIS); None: not sampled.
         self.output_sampler: Callable[[NodeContext, NodeType, dict[str, Any]], dict[str, Any]] | None = None
