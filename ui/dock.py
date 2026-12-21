@@ -330,7 +330,7 @@ class QNodesDock(QDockWidget):
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
         )
-        self.support_btn = self._tool_button("Donate", None, SUPPORT_TIP, "QNodesSupport")
+        self.support_btn = self._tool_button("Support QNodes", None, SUPPORT_TIP, "QNodesSupport")
         self.support_btn.setIcon(QIcon(HEART_ICON))
         self.support_btn.clicked.connect(lambda *_: self.show_support())
 
