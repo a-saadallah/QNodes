@@ -1563,6 +1563,11 @@ class QNodesDock(QDockWidget):
                 self._remember_trust(tab)
         project.removeEntry(PROJECT_SCOPE, "graph")  # single-graph format of older versions
 
+    def project_cleared(self, *_):
+        """New project or project closed: the graphs belonged to the old one."""
+        if self.tabs:
+            self.read_from_project()
+
     def read_from_project(self, *_):
         self.cancel()
         if self.task is not None:

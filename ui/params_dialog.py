@@ -179,7 +179,10 @@ class ParametersDialog(QDialog):
         self._fill()
         # QGIS 4.4's field mapping widgets crash when the project is cleared while they
         # exist: drop the panel first if that happens before this dialog is deleted.
-        QgsProject.instance().aboutToBeCleared.connect(self._drop_panel)
+        # (QGIS 3.28 has no aboutToBeCleared signal; that crash is a QGIS 4 one.)
+        about_to_clear = getattr(QgsProject.instance(), "aboutToBeCleared", None)
+        if about_to_clear is not None:
+            about_to_clear.connect(self._drop_panel)
 
         layout = QVBoxLayout(self)
         intro = QLabel(alg.shortHelpString() or alg.shortDescription() or "")

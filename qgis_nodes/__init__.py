@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qgis.core import QgsApplication, QgsMessageLog
+from qgis.core import Qgis, QgsApplication, QgsMessageLog
 
 from ..core import builtin_nodes, fields
 from ..core.manifest import discover_manifests, make_node_type
@@ -31,7 +31,11 @@ def build_registry() -> NodeRegistry:
     pdal_nodes.register(registry)  # point cloud stages run as one PDAL pipeline
     registry.output_sampler = io_nodes.sample_outputs  # previews of data made by a node (random points)
     added, skipped = processing_nodes.register(registry)
-    QgsMessageLog.logMessage(f"{added} Processing algorithms available as nodes ({skipped} skipped)", LOG_TAG)
+    QgsMessageLog.logMessage(
+        f"{added} Processing algorithms available as nodes ({skipped} skipped)",
+        LOG_TAG,
+        Qgis.MessageLevel.Info,
+    )
 
     io = QgisIOAdapter()
     for folder in (BUNDLED_PACKS, user_packs_dir()):

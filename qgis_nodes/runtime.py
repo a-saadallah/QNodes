@@ -70,7 +70,10 @@ def open_pointcloud(path: str, name: str, provider: str = "pdal") -> QgsPointClo
     An index that exists is used. Two indexings of one file at the same time (the user's
     layer and a copy for a run) crash QGIS; runs read the file itself anyway."""
     options = QgsPointCloudLayer.LayerOptions()
-    options.skipIndexGeneration = True
+    try:
+        options.skipIndexGeneration = True
+    except AttributeError:  # older QGIS 3 versions: they do not index on load either
+        pass
     return QgsPointCloudLayer(path, name, provider, options)
 
 

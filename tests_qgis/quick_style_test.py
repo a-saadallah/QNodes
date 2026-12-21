@@ -116,7 +116,8 @@ assert colours[0] == "#440154" and colours[-1] == "#fde725", colours
 inverted = compute(
     quick_styles.CATEGORIZED_TYPE_ID, layer=polys, field="kind", colours="Viridis", invert=True
 )
-assert inverted.renderer().categories()[0].symbol().color().name() == "#fde725"
+inverted_cats = inverted.renderer().categories()  # keep the list: symbol() points into it
+assert inverted_cats[0].symbol().color().name() == "#fde725"
 try:
     compute(quick_styles.CATEGORIZED_TYPE_ID, layer=polys, field="height")  # 300 values: fine
     compute(quick_styles.CATEGORIZED_TYPE_ID, layer=layer_with("Point", 1200), field="height")

@@ -110,6 +110,7 @@ class QNodes:
             project = QgsProject.instance()
             project.writeProject.disconnect(self.dock.write_to_project)
             project.readProject.disconnect(self.dock.read_from_project)
+            project.cleared.disconnect(self.dock.project_cleared)
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None
@@ -142,6 +143,7 @@ class QNodes:
         project = QgsProject.instance()
         project.writeProject.connect(self.dock.write_to_project)
         project.readProject.connect(self.dock.read_from_project)
+        project.cleared.connect(self.dock.project_cleared)
         self.dock.read_from_project()
 
     def show_settings(self) -> None:

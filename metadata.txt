@@ -19,7 +19,7 @@ repository=https://github.com/a-saadallah/QNodes
 # End of mandatory metadata
 
 # Recommended items:
-hasProcessingProvider=no
+hasProcessingProvider=yes
 # changelog=
 tags=processing,model,nodes,workflow,non-destructive,point cloud,remote sensing
 homepage=https://github.com/a-saadallah/QNodes

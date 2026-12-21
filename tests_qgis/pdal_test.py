@@ -195,6 +195,14 @@ las2 = TMP / "points2.las"
 shutil.copy(las, las2)
 cloud2 = QgsPointCloudLayer(str(las2), "Cloud 2", "pdal")
 QgsProject.instance().addMapLayer(cloud2)
+# QGIS 3 starts indexing a moment after the layer is added: wait for it to start (or not)
+t0 = time.time()
+while runtime.still_indexing(cloud2) is False and time.time() - t0 < 3:
+    state = cloud2.dataProvider().indexingState()
+    if int(getattr(state, "value", state)) != 0:  # 0: not started yet
+        break
+    pump()
+    time.sleep(0.05)
 was_indexing = runtime.still_indexing(cloud2)
 g.nodes[src].values["layer"] = cloud2.id()
 s._rebuild()
@@ -211,7 +219,12 @@ assert not errors, errors
 assert result("pc").pointCount() == count, result("pc").pointCount()
 print("after indexing: ran again by itself" if was_indexing else "indexing was already done")
 
-# a preview run on sampled points (Processing's PDAL tools thin the input first)
+# a preview run on sampled points (Processing's PDAL tools thin the input first);
+# first let any indexing of the second cloud finish (it may have started during the full run)
+t0 = time.time()
+while (runtime.still_indexing(cloud2) or dock._waiting_for_index or dock.task) and time.time() - t0 < 60:
+    pump()
+    time.sleep(0.05)
 if QgsApplication.processingRegistry().algorithmById("pdal:thinbydecimate") is not None:
     dock.mode_combo.setCurrentIndex(dock.mode_combo.findData(SamplingMode.RANDOM.value))
     pump()
