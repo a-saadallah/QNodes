@@ -10,7 +10,7 @@ supportsQt6=True
 description=Node-based, non-destructive processing: build live, reusable workflows from nodes.
 version=0.1.0
 author=Ahmed Saadallah
-email=
+email=saadallah.ahmed@gmail.com
 
 about=QNodes brings a node editor to QGIS, inspired by node-based tools in 3D software. Every QGIS Processing algorithm becomes a node, results update live on a small preview sample of your data, and nothing is written to disk until you export. External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) can be added as nodes with a small YAML file.
 
@@ -20,7 +20,16 @@ repository=https://github.com/a-saadallah/QNodes
 
 # Recommended items:
 hasProcessingProvider=yes
-# changelog=
+changelog=
+    0.1.0
+    - First public release (experimental)
+    - Node editor in a QGIS dock: every Processing algorithm is a node
+    - Live previews on a sample of the data (a region on the map, a random share, the first features, low resolution)
+    - Run full writes exports; nothing touches disk before that
+    - Graphs saved in the project, exported as files or as Processing tools
+    - Python nodes, external tool packs (WhiteboxTools, PDAL pipelines) with download and setup
+    - Point clouds, rasters, styling nodes, viewers
+    - Works on QGIS 3.40+ and QGIS 4
 tags=processing,model,nodes,workflow,non-destructive,point cloud,remote sensing
 homepage=https://github.com/a-saadallah/QNodes
 category=Analysis

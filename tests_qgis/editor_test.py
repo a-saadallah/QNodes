@@ -1423,6 +1423,21 @@ for link in support.LINKS[:1]:
 sdlg.deleteLater()
 print("support dialog ok")
 
+# a narrow dock shows the labelled buttons as icons only, so nothing hides in the » overflow
+style = Qt.ToolButtonStyle
+dock.resize(500, 820)
+pump(20)
+assert dock._compact, dock.toolbar.sizeHint().width()
+assert dock.preview_btn.toolButtonStyle() == style.ToolButtonIconOnly
+assert "Run the graph" in dock.preview_btn.toolTip()
+dock.resize(3000, 820)
+pump(20)
+assert not dock._compact, (dock.toolbar.width(), dock.toolbar.sizeHint().width())
+assert dock.preview_btn.toolButtonStyle() == style.ToolButtonTextBesideIcon
+dock.resize(1500, 820)
+pump(20)
+print("narrow toolbar ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

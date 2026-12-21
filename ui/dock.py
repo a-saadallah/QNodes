@@ -343,7 +343,7 @@ class QNodesDock(QDockWidget):
         bar.addWidget(self.auto_check)
         bar.addSeparator()
         sample = QLabel("  Sample ")
-        bar.addWidget(sample)
+        self._sample_label_action = bar.addWidget(sample)
         bar.addWidget(self.mode_combo)
         bar.addWidget(self.fraction_spin)
         self._region_action = bar.addWidget(self.region_btn)
@@ -378,7 +378,39 @@ class QNodesDock(QDockWidget):
         self.frame_btn.clicked.connect(lambda: self.view.frame())
         self.help_btn.clicked.connect(lambda *_: self.show_help())
         self.settings_btn.clicked.connect(lambda *_: self.open_settings())
+        self.toolbar = bar
+        self._compact = False
+        self._text_extra = 0  # how much wider the bar is with its button labels
         return bar
+
+    def _labelled_buttons(self) -> list[QToolButton]:
+        return [
+            self.add_btn,
+            self.preview_btn,
+            self.full_btn,
+            self.cancel_btn,
+            self.auto_check,
+            self.support_btn,
+        ]
+
+    def _set_compact(self, compact: bool) -> None:
+        """Icons only (the labels stay in the tooltips), so a narrow dock still shows every button."""
+        self._compact = compact
+        styles = Qt.ToolButtonStyle
+        style = styles.ToolButtonIconOnly if compact else styles.ToolButtonTextBesideIcon
+        for b in self._labelled_buttons():
+            b.setToolButtonStyle(style)
+        self._sample_label_action.setVisible(not compact)
+
+    def _fit_toolbar(self) -> None:
+        bar = self.toolbar
+        if not self._compact:
+            full = bar.sizeHint().width()
+            if full > bar.width():
+                self._set_compact(True)
+                self._text_extra = max(0, full - bar.sizeHint().width())
+        elif bar.sizeHint().width() + self._text_extra <= bar.width():
+            self._set_compact(False)
 
     def _build_status_bar(self) -> QWidget:
         bar = QWidget()
@@ -1216,6 +1248,8 @@ class QNodesDock(QDockWidget):
             # maximized window off to another screen, snap, double-click to maximize). Qt's dock
             # dragging would take the press and fight the system's move.
             return self.isWindow() and self.windowType() == Qt.WindowType.Window and kind in _TITLE_EVENTS
+        if obj is getattr(self, "toolbar", None) and kind in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            self._fit_toolbar()
         if obj in self._grips and self.isFloating():
             return self._grip_event(event)
         return False
