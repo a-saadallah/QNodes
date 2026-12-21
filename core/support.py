@@ -38,7 +38,7 @@ LINKS: tuple[DonateLink, ...] = (
     DonateLink(
         "kofi",
         "Ko-fi",
-        "https://ko-fi.com/YOUR-NAME",
+        "https://ko-fi.com/qnodes",
         "A quick one-off donation, no account needed.",
     ),
 )
