@@ -555,7 +555,8 @@ def register(registry: NodeRegistry) -> None:
                 "Write the layer to a file with 'Run full'. Export settings… opens QGIS's own "
                 "'Save as' dialog for the incoming vector or raster (format, CRS, fields, extent, "
                 "options); its choices win. Without them, Format: Automatic takes the type from the "
-                "file name's ending (none: GeoPackage for vectors, GeoTIFF for rasters), or choose one."
+                "file name's ending (none: GeoPackage for vectors, GeoTIFF for rasters), or choose "
+                "one under Advanced."
             ),
             inputs=[
                 SocketDef("layer", T.ANY),
@@ -577,7 +578,7 @@ def register(registry: NodeRegistry) -> None:
                     T.STRING,
                     label="Format",
                     default=AUTOMATIC,
-                    meta={"choices": [AUTOMATIC, *(f.choice for f in EXPORT_FORMATS)]},
+                    meta={"choices": [AUTOMATIC, *(f.choice for f in EXPORT_FORMATS)], "advanced": True},
                 ),
                 # The look set by Style / Labels nodes: inside a GeoPackage, else a .qml beside the file.
                 SocketDef("style", T.BOOL, label="Save style", default=True, meta={"advanced": True}),

@@ -477,9 +477,9 @@ connected. QNodes runs them and everything they need, and nothing else.</p>
         resolution, no-data, creation options and pyramids (raw data only). Your choices are stored in the node and
         used on every <b>Run full</b>; nothing is written when you click OK. They win over <b>Format</b>.
         If that part of the graph has not run yet, a preview runs first; click again when it is done.
-        Right-click the node and choose <i>Clear Export settings</i> to go back to Path and Format.</li>
-      <li><b>Path</b>: click it to open a save dialog; the file type you pick there also sets <b>Format</b>.</li>
-      <li><b>Format</b>: GeoPackage, Shapefile, GeoJSON, FlatGeobuf, GeoParquet, CSV (geometry as WKT), KML, DXF for vectors;
+        Right-click the node and choose <i>Clear Export settings</i> to go back to Path (and Format).</li>
+      <li><b>Path</b>: click it to open a save dialog; the file type you pick there also sets <b>Format</b>. Usually Path is all you need.</li>
+      <li><b>Format</b> (under <i>Advanced</i>; Automatic takes it from the file ending): GeoPackage, Shapefile, GeoJSON, FlatGeobuf, GeoParquet, CSV (geometry as WKT), KML, DXF for vectors;
         GeoTIFF, Cloud-optimized GeoTIFF, ERDAS Imagine for rasters. The right ending is added to the file name
         (<code>roads</code> → <code>roads.gpkg</code>), and replaces another known one.</li>
       <li><b>Automatic</b> (the default) takes the type from the file name's ending; without an ending it writes a GeoPackage (vector)

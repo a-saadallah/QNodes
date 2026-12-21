@@ -531,47 +531,26 @@ for i in range(30):
     feats.append(f)
 roads.dataProvider().addFeatures(feats)
 
-# the real vector dialog, filled from stored settings, read back (QGIS 3.28's Python API has
-# no QgsVectorLayerSaveAsDialog: the node then says so, and the settings are written by hand)
-if export_editor.has_vector_dialog():
-    dlg = export_editor.vector_dialog(roads)
-    stored = {
-        "kind": "vector",
-        "driver": "GeoJSON",
-        "crs": "EPSG:4326",
-        "fields": ["name"],
-        "export_names": ["NAME"],
-    }
-    export_editor.prefill(dlg, stored, os.path.join(out_dir, "roads_dialog"))
-    got = es.from_vector_dialog(dlg, roads)
-    dlg.deleteLater()
-    assert got["driver"] == "GeoJSON" and got["crs"] == "EPSG:4326", got
-    assert got["fields"] == ["name"] and got["export_names"] == ["NAME"], got
-    assert got["path"].endswith("roads_dialog"), got
-    assert "GeoJSON" in got["summary"] and "EPSG:4326" in got["summary"], got["summary"]
-    # all fields, unrenamed: nothing stored, so fields added later are exported too
-    dlg = export_editor.vector_dialog(roads)
-    assert es.from_vector_dialog(dlg, roads)["fields"] is None
-    dlg.deleteLater()
-else:
-    got = {
-        "kind": "vector",
-        "driver": "GeoJSON",
-        "path": os.path.join(out_dir, "roads_dialog"),
-        "layer_name": "",
-        "encoding": "UTF-8",
-        "crs": "EPSG:4326",
-        "fields": ["name"],
-        "export_names": ["NAME"],
-        "datasource_options": [],
-        "layer_options": [],
-        "automatic_geometry": True,
-        "geometry_type": 0,
-        "force_multi": False,
-        "include_z": False,
-        "extent": None,
-    }
-    got["summary"] = es.summary(got)
+# the real vector dialog, filled from stored settings, read back
+dlg = export_editor.vector_dialog(roads)
+stored = {
+    "kind": "vector",
+    "driver": "GeoJSON",
+    "crs": "EPSG:4326",
+    "fields": ["name"],
+    "export_names": ["NAME"],
+}
+export_editor.prefill(dlg, stored, os.path.join(out_dir, "roads_dialog"))
+got = es.from_vector_dialog(dlg, roads)
+dlg.deleteLater()
+assert got["driver"] == "GeoJSON" and got["crs"] == "EPSG:4326", got
+assert got["fields"] == ["name"] and got["export_names"] == ["NAME"], got
+assert got["path"].endswith("roads_dialog"), got
+assert "GeoJSON" in got["summary"] and "EPSG:4326" in got["summary"], got["summary"]
+# all fields, unrenamed: nothing stored, so fields added later are exported too
+dlg = export_editor.vector_dialog(roads)
+assert es.from_vector_dialog(dlg, roads)["fields"] is None
+dlg.deleteLater()
 
 res = io_nodes._export(export_ctx(), {"layer": roads, "path": got["path"], "settings": got})
 assert res["path"] == os.path.join(out_dir, "roads_dialog.geojson"), res
@@ -637,44 +616,37 @@ enode = escene.add_node("qnodes.export", QPointF(0, 0))
 real_source = export_editor.source_layer
 export_editor.source_layer = lambda escene_, item_: roads
 try:
-    if not export_editor.has_vector_dialog():  # QGIS 3.28: no dialog, a message instead
-        old_messages = []
-        escene.message.connect(old_messages.append)
-        assert not export_editor.edit(escene, enode, show=lambda *a: got)
-        escene.message.disconnect(old_messages.append)
-        assert old_messages and "newer QGIS" in old_messages[-1], old_messages
-    else:
-        shown = {}
+    shown = {}
 
-        def fake_dialog(layer, current, path):
-            shown["layer"], shown["path"] = layer, path
-            return got
+    def fake_dialog(layer, current, path):
+        shown["layer"], shown["path"] = layer, path
+        return got
 
-        assert export_editor.edit(escene, enode, show=fake_dialog)
-        values = escene.graph.nodes[enode.node.id].values
-        assert shown["layer"] is roads and shown["path"] == "", shown
-        assert values["settings"] == got and values["path"] == got["path"], values
-        assert escene.undo_stack.undoText() == "Export settings"
-        sdef = enode.node_type.input("settings")
-        assert format_value(sdef, values["settings"]) == got["summary"]
-        assert [s.name for s in escene.dialog_values(enode)] == ["settings"]
+    assert export_editor.edit(escene, enode, show=fake_dialog)
+    values = escene.graph.nodes[enode.node.id].values
+    assert shown["layer"] is roads and shown["path"] == "", shown
+    assert values["settings"] == got and values["path"] == got["path"], values
+    assert escene.undo_stack.undoText() == "Export settings"
+    sdef = enode.node_type.input("settings")
+    assert format_value(sdef, values["settings"]) == got["summary"]
+    assert [s.name for s in escene.dialog_values(enode)] == ["settings"]
 
-        # the real dialog, accepted: it opens filled with the stored settings
-        def accept_dialog():
-            w = QApplication.activeModalWidget()
-            if w is None:
-                QTimer.singleShot(50, accept_dialog)
-                return
-            w.accept()
+    # the real dialog, accepted: it opens filled with the stored settings
+    def accept_dialog():
+        w = QApplication.activeModalWidget()
+        if w is None:
+            QTimer.singleShot(50, accept_dialog)
+            return
+        w.accept()
 
-        QTimer.singleShot(50, accept_dialog)
-        again = export_editor.open_dialog(escene, roads, got, got["path"])
-        assert again is not None and again["driver"] == "GeoJSON" and again["crs"] == "EPSG:4326", again
-        assert again["fields"] == ["name"], again
-        escene.clear_value(enode, sdef)
-        assert not escene.graph.nodes[enode.node.id].values.get("settings")
-        escene.undo_stack.undo()
-        assert escene.graph.nodes[enode.node.id].values.get("settings") == got
+    QTimer.singleShot(50, accept_dialog)
+    again = export_editor.open_dialog(escene, roads, got, got["path"])
+    assert again is not None and again["driver"] == "GeoJSON" and again["crs"] == "EPSG:4326", again
+    assert again["fields"] == ["name"], again
+    escene.clear_value(enode, sdef)
+    assert not escene.graph.nodes[enode.node.id].values.get("settings")
+    escene.undo_stack.undo()
+    assert escene.graph.nodes[enode.node.id].values.get("settings") == got
 finally:
     export_editor.source_layer = real_source
 # not connected: a message, no dialog
