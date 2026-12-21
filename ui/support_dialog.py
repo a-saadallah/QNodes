@@ -1,4 +1,4 @@
-"""Help › Support QNodes: donation links, opened in the browser. Nothing is sent."""
+"""Help › Support QNodes: tip links, opened in the browser. Nothing is sent."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ class SupportDialog(QDialog):
 
         for link in support.LINKS:
             button = QPushButton(link.label)
-            button.setObjectName(f"QNodesDonate_{link.id}")
+            button.setObjectName(f"QNodesSupport_{link.id}")
             button.setToolTip(link.url)
             button.clicked.connect(lambda _=False, url=link.url: self._opener(url))
             self.buttons[link.id] = button

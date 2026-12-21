@@ -1376,14 +1376,14 @@ assert len([n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]) == 2
 assert REROUTE in {t.id for t in rsc.registry}
 print("reroute points ok")
 
-# ♥ on the toolbar › Support QNodes: one button per donation link, opening only that link
+# ♥ on the toolbar › Support QNodes: one button per support link, opening only that link
 from qgis.PyQt.QtWidgets import QToolButton
 
 from qnodes.core import support
 from qnodes.ui.support_dialog import SupportDialog
 
 # (whether it fits depends on fonts: offscreen ones are wide, so only check that it is there)
-# a build without donation links (company edition) has no button
+# a build without support links (company edition) has no button
 assert (dock.findChild(QToolButton, "QNodesSupport") is dock.support_btn) == support.enabled()
 assert "Support QNodes" in dock.support_btn.toolTip()
 opened = []

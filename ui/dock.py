@@ -68,7 +68,7 @@ PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
 HEART_ICON = os.path.join(os.path.dirname(__file__), "heart.svg")
-SUPPORT_TIP = "<b>Support QNodes</b><br>QNodes is free: donate to keep it going"
+SUPPORT_TIP = "<b>Support QNodes</b><br>QNodes is free: a tip helps keep it going"
 FULL_SCREEN_TIP = "Full screen (F11): the editor fills the screen it is on. Esc or F11 to leave."
 
 
@@ -510,7 +510,7 @@ class QNodesDock(QDockWidget):
             self._message("The help file is missing from the plugin folder (help/index.html).")
 
     def show_support(self) -> None:
-        """Donation links (Help menu › Support QNodes)."""
+        """Support links (Help menu › Support QNodes)."""
         from .support_dialog import SupportDialog
 
         SupportDialog(self).exec()
