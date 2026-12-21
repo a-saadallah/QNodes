@@ -42,6 +42,8 @@ NOT_IN_ZIP = {
     "pylintrc",
 }
 
+NOT_IN_ZIP_FILES = {"nodepacks/whitebox/make_pack.py"}  # developer tool: builds the pack's JSON
+
 
 def qgis_base() -> Path:
     if sys.platform.startswith("win"):
@@ -83,6 +85,8 @@ def build_zip() -> Path:
         for f in sorted(PLUGIN.rglob("*")):
             rel = f.relative_to(PLUGIN)
             if rel.parts[0] in NOT_IN_ZIP or "__pycache__" in rel.parts or f.suffix == ".pyc":
+                continue
+            if rel.as_posix() in NOT_IN_ZIP_FILES:
                 continue
             if f.is_file():
                 z.write(f, Path("qnodes") / rel)

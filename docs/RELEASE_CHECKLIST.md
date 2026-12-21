@@ -65,4 +65,4 @@ Use a fresh profile or your normal one. Keep *View › Panels › Log Messages* 
       minimum QGIS version matches what CI tests
 - [ ] Screenshots in the README and help match the current editor
 - [ ] The repository is public, and the tracker and repository links open
-- [ ] Tag the release (`git tag v0.1.0`) and upload the zip to <https://plugins.qgis.org/plugins/add/>
+- [ ] Tag the release (`git tag v0.1.1`) and upload the zip to <https://plugins.qgis.org/plugins/add/>

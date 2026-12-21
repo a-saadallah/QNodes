@@ -8,7 +8,7 @@ qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Node-based, non-destructive processing: build live, reusable workflows from nodes.
-version=0.1.0
+version=0.1.1
 author=Ahmed Saadallah
 email=saadallah.ahmed@gmail.com
 
@@ -21,6 +21,8 @@ repository=https://github.com/a-saadallah/QNodes
 # Recommended items:
 hasProcessingProvider=yes
 changelog=
+    0.1.1
+    - Clean security scan: Python nodes load through Python's import system, system programs by full path
     0.1.0
     - First public release (experimental)
     - Node editor in a QGIS dock: every Processing algorithm is a node

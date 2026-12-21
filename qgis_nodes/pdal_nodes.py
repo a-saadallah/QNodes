@@ -92,7 +92,7 @@ def has_stage(exe: str, name: str) -> bool:
     if exe not in _STAGES:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
-            r = subprocess.run(
+            r = subprocess.run(  # nosec B603 - the PDAL program found or set by the user
                 [exe, "--drivers"],
                 capture_output=True,
                 text=True,

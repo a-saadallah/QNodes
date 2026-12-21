@@ -460,8 +460,9 @@ def kill_process_tree(proc: subprocess.Popen, grace: float = _GRACE) -> None:
     if os.name == "nt":
         # taskkill /T also ends the children; Popen.kill() would only end the top process.
         try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run(  # nosec B603 - fixed system program, our own process id
+                [taskkill, "/F", "/T", "/PID", str(proc.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -516,7 +517,7 @@ def _run_once(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> tupl
     env = {**os.environ, **manifest.env}
     progress = re.compile(manifest.progress_regex) if manifest.progress_regex else None
     ctx.log("$ " + " ".join(shlex.quote(a) for a in args))
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # nosec B603 - the tool the user set up, arguments as a list (no shell)
         args,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -526,7 +527,8 @@ def _run_once(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> tupl
         cwd=ctx.temp_dir,
         **_popen_options(),
     )
-    assert proc.stdout is not None
+    if proc.stdout is None:
+        raise ManifestError(f"{manifest.label}: cannot read its output")
     stream = proc.stdout
     lines_in: queue.Queue = queue.Queue()
 

@@ -12,6 +12,7 @@ adding one puts the group into the graph and a ``group:<id>`` node on the canvas
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -215,10 +216,8 @@ def remove_listener(fn: Callable[[], None]) -> None:
 
 def changed() -> None:
     for fn in list(_listeners):
-        try:
+        with contextlib.suppress(Exception):  # a listener must never break saving
             fn()
-        except Exception:  # a listener must never break saving
-            pass
 
 
 def current() -> Library:

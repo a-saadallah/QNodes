@@ -111,10 +111,11 @@ def reveal_file(path: str) -> None:
 
     try:
         if sys.platform.startswith("win"):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])  # noqa: S603,S607
+            explorer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
+            subprocess.Popen([explorer, "/select,", os.path.normpath(path)])  # nosec B603
             return
         if sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", path])  # noqa: S603,S607
+            subprocess.Popen(["/usr/bin/open", "-R", path])  # nosec B603
             return
     except OSError:
         pass

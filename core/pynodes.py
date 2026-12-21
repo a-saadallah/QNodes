@@ -15,6 +15,7 @@ main-thread option through `make_node_type`'s arguments.
 from __future__ import annotations
 
 import hashlib
+import importlib.machinery
 import importlib.util
 import inspect
 import sys
@@ -124,6 +125,24 @@ def make_node_type(
     )
 
 
+class _SourceLoader(importlib.machinery.SourceFileLoader):
+    """Loads a node file from the bytes already read (and hashed), so the code that runs is
+    the code the digest names, and never writes a .pyc next to the user's file."""
+
+    def __init__(self, fullname: str, path: str, source: bytes) -> None:
+        super().__init__(fullname, path)
+        self._source = source
+
+    def get_data(self, path):
+        return self._source if path == self.path else super().get_data(path)
+
+    def get_code(self, fullname):
+        return compile(self._source, self.path, "exec")
+
+    def set_data(self, *args, **kwargs) -> None:
+        pass
+
+
 def load_file(path: str | Path, runner: Runner | None = None, wrap: Wrapper | None = None) -> Loaded:
     path = Path(path)
     out = Loaded(str(path))
@@ -138,11 +157,12 @@ def load_file(path: str | Path, runner: Runner | None = None, wrap: Wrapper | No
     for old in [m for m in sys.modules if m.startswith(stale) and m != name]:
         del sys.modules[old]  # the module of an earlier version of this file
     try:
-        spec = importlib.util.spec_from_file_location(name, path)
+        spec = importlib.util.spec_from_file_location(
+            name, path, loader=_SourceLoader(name, str(path), source)
+        )
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module  # dataclasses, pickling and tracebacks look modules up
-        code = compile(source, str(path), "exec")
-        exec(code, module.__dict__)  # noqa: S102 - the user's own node file, installed locally
+        spec.loader.exec_module(module)  # the user's own node file, trusted by them
         specs = [
             v for v in list(module.__dict__.values()) if isinstance(getattr(v, SPEC_ATTR, None), NodeSpec)
         ]

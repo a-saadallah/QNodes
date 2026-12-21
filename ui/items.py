@@ -617,7 +617,8 @@ class NodeItem(QGraphicsItem):
             return
 
         sdef = row.sdef
-        assert sdef is not None
+        if sdef is None:
+            return
         label = sdef.display_name
         text_rect = QRectF(pad + 4, row.y, self.width - 2 * pad - 8, theme.ROW_HEIGHT)
 
@@ -874,7 +875,8 @@ class NodeItem(QGraphicsItem):
 
     def _press_field(self, row: Row, event) -> None:
         sdef = row.sdef
-        assert sdef is not None
+        if sdef is None:
+            return
         scene = self.gscene()
         value = self.node.values.get(sdef.name, sdef.default)
         alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
@@ -972,7 +974,8 @@ class NodeItem(QGraphicsItem):
 
     def open_editor(self, row: Row) -> None:
         sdef = row.sdef
-        assert sdef is not None
+        if sdef is None:
+            return
         value = self.node.values.get(sdef.name, sdef.default)
         if isinstance(value, list):
             text = ", ".join(str(v) for v in value)
