@@ -128,6 +128,16 @@ for type_id in (
 
 dock = QNodesDock(None, reg)
 dock.confirm_trust = lambda tab, found: True
+_real_log = dock._log
+
+
+def _log(message, *args, **kwargs):  # retries show in the test output
+    if "once more" in str(message):
+        print("run log:", message)
+    return _real_log(message, *args, **kwargs)
+
+
+dock._log = _log
 dock.show()
 dock.mode_combo.setCurrentIndex(dock.mode_combo.findData(SamplingMode.NONE.value))
 pump()
