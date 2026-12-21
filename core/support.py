@@ -26,14 +26,8 @@ LINKS: tuple[DonateLink, ...] = (
     DonateLink(
         "github",
         "GitHub Sponsors",
-        "https://github.com/sponsors/YOUR-NAME",
+        "https://github.com/sponsors/a-saadallah",
         "Monthly or one-time, from your GitHub account.",
-    ),
-    DonateLink(
-        "opencollective",
-        "Open Collective",
-        "https://opencollective.com/YOUR-COLLECTIVE",
-        "For companies and organisations: invoices and a public budget.",
     ),
     DonateLink(
         "kofi",
