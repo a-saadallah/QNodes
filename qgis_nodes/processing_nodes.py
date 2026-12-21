@@ -19,6 +19,7 @@ QGIS 3.x and 4.x and also covers types added by plugins.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from qgis.core import (
@@ -460,6 +461,10 @@ def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -
         return [_take_output(v, stype, context) for v in value]
     if stype not in LAYER_TYPES or not isinstance(value, str):
         return value
+    if stype == T.POINTCLOUD:  # made on the main thread (see runtime.prepare_resources)
+        name = os.path.basename(value).split(".", 1)[0] or "point cloud"
+        layer = runtime.pointcloud_on_main(value, name, "pdal")
+        return layer if layer.isValid() else value
     layer = QgsProcessingUtils.mapLayerFromString(value, context)
     if layer is None:
         return value  # a file path: fine as is

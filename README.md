@@ -16,7 +16,7 @@ Nothing is written to disk until you export.
 - External command-line tools (SNAP, CloudCompare, PDAL, WhiteboxTools, ...) become nodes
   with a small YAML file. See [docs/node-packs.md](docs/node-packs.md). Where the programs
   are installed is set once in the settings dialog (toolbar › ⚙ Settings)
-- QGIS 3.28+ and QGIS 4 · Windows, Linux, macOS
+- QGIS 3.40+ and QGIS 4 · Windows, Linux, macOS
 
 ![QNodes editor](docs/images/editor.png)
 

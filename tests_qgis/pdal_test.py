@@ -219,22 +219,22 @@ assert not errors, errors
 assert result("pc").pointCount() == count, result("pc").pointCount()
 print("after indexing: ran again by itself" if was_indexing else "indexing was already done")
 
-# a preview run on sampled points (Processing's PDAL tools thin the input first);
-# first let any indexing of the second cloud finish (it may have started during the full run)
+# preview runs on sampled points: PDAL itself thins or crops the input in the run's thread,
+# the sample layer is made on the main thread (QGIS's PDAL tools crash QGIS 4 there).
+# First let any indexing of the second cloud finish (it may have started during the full run).
 t0 = time.time()
 while (runtime.still_indexing(cloud2) or dock._waiting_for_index or dock.task) and time.time() - t0 < 60:
     pump()
     time.sleep(0.05)
-if QgsApplication.processingRegistry().algorithmById("pdal:thinbydecimate") is not None:
-    dock.mode_combo.setCurrentIndex(dock.mode_combo.findData(SamplingMode.RANDOM.value))
+for mode in (SamplingMode.RANDOM, SamplingMode.REGION):
+    dock.mode_combo.setCurrentIndex(dock.mode_combo.findData(mode.value))
     pump()
     run_and_wait(RunMode.PREVIEW)
     errors = {n: i.error for n, i in s.node_items.items() if i.status == "error"}
     assert not errors, errors
-    assert result("pc").pointCount() < count / 2, result("pc").pointCount()
-    print("preview points:", result("pc").pointCount())
-else:
-    print("preview part skipped: no pdal:thinbydecimate in Processing")
+    points = result("pc").pointCount()
+    assert 0 < points < count / 2, (mode, points)
+    print(f"preview points ({mode.value}):", points)
 
 dock.shutdown()
 QgsProject.instance().clear()

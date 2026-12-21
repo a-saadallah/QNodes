@@ -24,7 +24,7 @@ from .. import compat
 from ..core.registry import NodeContext, NodeRegistry, NodeType, RunPolicy
 from ..core.sampling import SamplingMode, SamplingSettings, keep_feature, region_for_share, resolve_region
 from ..core.sockets import SocketDef, SocketType
-from . import export_settings, runtime, styling
+from . import export_settings, mainthread, runtime, styling
 
 T = SocketType
 VIEWER_TYPE_ID = "qnodes.viewer"
@@ -53,7 +53,7 @@ def _resolve_layer(ref: Any, cls, ctx: NodeContext):
         elif cls is QgsRasterLayer:
             layer = QgsRasterLayer(ref, "input")
         else:
-            layer = runtime.open_pointcloud(ref, "input")
+            layer = mainthread.call(lambda: runtime.open_pointcloud(ref, "input"), ctx.feedback)
         if layer.isValid():
             return layer
     raise ValueError(f"cannot open layer '{ref}'")
@@ -153,21 +153,60 @@ def sample_raster(layer: QgsRasterLayer, s: SamplingSettings, ctx: NodeContext):
 
 
 def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeContext):
+    """A preview sample of a point cloud: every n-th point, or the points in the region.
+
+    Runs PDAL itself (a plain program, no QGIS objects in this thread) and makes the
+    result layer on the main thread. QGIS's PDAL Processing tools would build point
+    cloud layers in this background thread, which crashes QGIS 4 now and then."""
     if s.is_full:
         return layer
+    name = layer.name()
     if s.mode in (SamplingMode.RANDOM, SamplingMode.LOW_RES):
-        out = _run(
-            "pdal:thinbydecimate",
-            {"INPUT": layer, "POINTS_NUMBER": max(1, round(1 / s.fraction)), "OUTPUT": "TEMPORARY_OUTPUT"},
-            ctx,
-        )
+        step = max(1, round(1 / s.fraction))
+        stage = {"type": "filters.decimation", "step": step}
+        alg, params = "pdal:thinbydecimate", {"POINTS_NUMBER": step}
     else:
         r = _region_in_layer_crs(s, layer, ctx)
+        stage = {
+            "type": "filters.crop",
+            "bounds": f"([{r.xMinimum()}, {r.xMaximum()}], [{r.yMinimum()}, {r.yMaximum()}])",
+        }
         extent = f"{r.xMinimum()},{r.xMaximum()},{r.yMinimum()},{r.yMaximum()} [{layer.crs().authid()}]"
-        out = _run(
-            "pdal:filter", {"INPUT": layer, "FILTER_EXTENT": extent, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx
-        )
-    return _tag(runtime.open_pointcloud(out["OUTPUT"], layer.name()), s, layer.name())
+        alg, params = "pdal:filter", {"FILTER_EXTENT": extent}
+    path = _pdal_sample(layer.source(), stage, ctx)
+    if path is None:  # no pdal program: QGIS's own tool, on the main thread
+        src = layer.source()
+
+        def processing_sample():
+            return _run(alg, {"INPUT": src, **params, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx)["OUTPUT"]
+
+        path = mainthread.call(processing_sample, ctx.feedback)
+    result = runtime.pointcloud_on_main(path, name, "pdal", ctx)
+    if not result.isValid():
+        raise ValueError(f"the preview sample of '{name}' could not be opened: {path}")
+    return mainthread.call(lambda: _tag(result, s, name), ctx.feedback)
+
+
+def _pdal_sample(source: str, stage: dict, ctx: NodeContext) -> str | None:
+    """Run one PDAL stage on a point cloud file; the result file, or None without PDAL."""
+    from ..core import pdalpipe
+    from . import pdal_nodes
+
+    if not source or not os.path.isfile(source):
+        return None  # not a local file (a URL, EPT service, ...): QGIS's tool reads those
+    try:
+        exe = pdal_nodes.find_pdal(ctx.config or {})
+    except Exception:  # noqa: BLE001 (no PDAL program: fall back)
+        return None
+    if pdal_nodes.has_stage(exe, "writers.copc"):
+        path = pdalpipe._out_path(ctx, "copc.laz")
+        writer = pdalpipe.stage("writers.copc", filename=path)
+    else:
+        path = pdalpipe._out_path(ctx, "laz")
+        writer = pdalpipe.stage("writers.las", filename=path, compression="laszip", forward="all")
+    host = pdalpipe.PdalHost(find_pdal=lambda ctx_: exe)
+    pdalpipe._finish(path, pdalpipe.Pipeline(source, (stage,)), writer, ctx, host)
+    return path
 
 
 def sample_outputs(ctx: NodeContext, node_type: NodeType, outputs: dict[str, Any]) -> dict[str, Any]:

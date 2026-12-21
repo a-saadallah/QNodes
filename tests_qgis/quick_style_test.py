@@ -147,7 +147,8 @@ out = compute(quick_styles.SIMPLE_LABELS_TYPE_ID, layer=lines, field="kind", siz
 settings = out.labeling().settings()
 assert out.labelsEnabled() and settings.fieldName == "kind"
 assert settings.format().size() == 14.0 and settings.format().color().name() == "#123456"
-assert settings.format().buffer().enabled()
+text_format = settings.format()  # keep the copy: buffer() points into it
+assert text_format.buffer().enabled()
 assert styling.graph_categories(out) == styling.LABELING and not lines.labelsEnabled()
 print("simple labels ok")
 

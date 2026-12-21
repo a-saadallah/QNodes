@@ -290,6 +290,13 @@ class ParametersDialog(QDialog):
         self.scene.set_values(self.node.id, self.values(), f"Edit {self.node_type.label}")
         super().accept()
 
+    def done(self, result) -> None:
+        """Closed (OK or Cancel): the values are read, so the panel goes now. A closed
+        dialog that is not deleted yet must not react to layer changes: QGIS's panel
+        then asks for a processing context it no longer has (crash in QGIS 4.5)."""
+        super().done(result)
+        self._drop_panel()
+
     def _drop_panel(self) -> None:
         panel = getattr(self, "panel", None)
         if panel is not None and not sip.isdeleted(panel):

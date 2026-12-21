@@ -35,8 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Oldest supported (3.28), 3.x LTR (Qt5) and the newest release (currently QGIS 4 / Qt6).
-        image: ["qgis/qgis:final-3_28_15", "qgis/qgis:3.40", "qgis/qgis:latest"]
+        # Oldest supported (3.40), the 3.x LTR (Qt5) and the newest release (QGIS 4 / Qt6).
+        image: ["qgis/qgis:3.40", "qgis/qgis:3.44", "qgis/qgis:latest"]
     container:
       image: ${{ matrix.image }}
     env:

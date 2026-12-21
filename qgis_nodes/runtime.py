@@ -123,7 +123,11 @@ def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
             elif layer is not None:
                 copy = copy_layer(layer)
                 if copy is not None:
-                    copy.moveToThread(None)
+                    if not isinstance(copy, QgsPointCloudLayer):
+                        # Point clouds stay in the main thread: their helper objects (index
+                        # loading, statistics) do not move with them, and freeing such a
+                        # moved layer crashes QGIS. Runs only read their file name.
+                        copy.moveToThread(None)
                     layers[ref] = copy
     return {
         LAYER_KEY: layers,

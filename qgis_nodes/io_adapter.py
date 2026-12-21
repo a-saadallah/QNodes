@@ -11,6 +11,7 @@ from qgis.core import QgsMapLayer, QgsPointCloudLayer, QgsRasterLayer, QgsVector
 from ..core.manifest import IOAdapter, ManifestError
 from ..core.registry import NodeContext
 from ..core.sockets import SocketDef, SocketType
+from . import mainthread
 from .runtime import make_context, open_pointcloud
 
 VECTOR_EXT = {
@@ -89,7 +90,8 @@ class QgisIOAdapter(IOAdapter):
         elif sdef.type == SocketType.RASTER:
             layer = QgsRasterLayer(path, name)
         elif sdef.type == SocketType.POINTCLOUD:
-            layer = open_pointcloud(path, name)  # the Viewer's copy indexes it, once
+            # On the main thread, like every point cloud layer (see runtime.prepare_resources)
+            layer = mainthread.call(lambda: open_pointcloud(path, name), ctx.feedback)
         else:
             return path
         if not layer.isValid():

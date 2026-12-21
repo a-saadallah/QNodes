@@ -281,6 +281,7 @@ grouplib.remove_listener(provider.refreshAlgorithms)
 QgsApplication.processingRegistry().removeProvider(provider)
 
 # the plugin adds the provider when QGIS starts and removes it on unload
+from qgis.core import QgsMapLayer  # noqa: E402
 from qgis.PyQt.QtWidgets import QMainWindow  # noqa: E402
 
 import qnodes  # noqa: E402
@@ -309,3 +310,15 @@ plugin.unload()
 assert QgsApplication.processingRegistry().providerById(PROVIDER_ID) is None
 grouplib.changed()  # no listener left behind
 print("tool test ok")
+
+# Shut QGIS down before Python does: layers deleted after QgsApplication crash the interpreter.
+import gc  # noqa: E402
+
+plugin = provider = result = None
+for _name in [n for n, v in globals().items() if isinstance(v, QgsMapLayer)]:
+    globals().pop(_name)
+QgsProject.instance().clear()
+gc.collect()
+for _ in range(5):
+    QgsApplication.processEvents()
+QgsApplication.exitQgis()

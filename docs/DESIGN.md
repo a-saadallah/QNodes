@@ -8,7 +8,7 @@ full data.
 
 | Topic | Decision |
 |---|---|
-| QGIS versions | 3.28+ (Qt5) and QGIS 4 (Qt6) from **one codebase** |
+| QGIS versions | 3.40+ (Qt5) and QGIS 4 (Qt6) from **one codebase** (3.28 until 0.1: too many gaps in its Python API) |
 | Platforms | Windows, Linux, macOS. External tools declare executables per OS; nodes for tools missing on the current OS are shown greyed out |
 | Main use | Vector workflows first, then raster / remote sensing, then point clouds |
 | Running | **Live** (automatic, preview data only), **Run preview** and **Run full** |
@@ -133,7 +133,7 @@ Both are versioned from day one because other people will write graphs and packs
 - Always use fully scoped enums: `Qt.AlignmentFlag.AlignLeft`, `QgsTask.Flag.CanCancel`.
 - `exec()`, never `exec_()`. Mouse events: `event.position()` with fallback to `event.pos()`.
 - QGIS enums that moved to `Qgis.*` in 3.36 go through `compat.py`.
-- CI runs the QGIS tests in the official Docker images: 3.28 (oldest supported), 3.40 and
+- CI runs the QGIS tests in the official Docker images: 3.40 (oldest supported), 3.44 (LTR) and
   `latest` (QGIS 4 / Qt6).
 - QGIS 4.4 has no Python `ParametersPanel` any more: the node parameter dialog uses the C++
   `QgsProcessingParametersWidget` there (`ui/params_dialog.py`). Its field mapping widgets
@@ -191,7 +191,7 @@ Both are versioned from day one because other people will write graphs and packs
 - [x] Editor full screen (F11) and a real window when floating (maximize, snap, second screens)
 - [x] QGIS 4.4 (Qt 6.11) on Windows: every QGIS test passes, and the desktop app loads the
       plugin, runs a graph and unloads it
-- [ ] Checked by hand on Linux and macOS (CI runs the tests on Linux with QGIS 3.28, 3.40 and
+- [ ] Checked by hand on Linux and macOS (CI runs the tests on Linux with QGIS 3.40, 3.44 and
       the latest image)
 
 **Phase 2: vector power**
