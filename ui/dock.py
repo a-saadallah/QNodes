@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from qgis.core import QgsApplication, QgsLayerTreeGroup, QgsMapLayer, QgsProject, QgsSettings
 from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, pyqtSlot
-from qgis.PyQt.QtGui import QDesktopServices, QKeySequence
+from qgis.PyQt.QtGui import QDesktopServices, QIcon, QKeySequence
 from qgis.PyQt.QtWidgets import (
     QApplication,
     QComboBox,
@@ -67,6 +67,7 @@ GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group
 PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
+HEART_ICON = os.path.join(os.path.dirname(__file__), "heart.svg")
 SUPPORT_TIP = "<b>Support QNodes</b><br>QNodes is free: donate to keep it going"
 FULL_SCREEN_TIP = "Full screen (F11): the editor fills the screen it is on. Esc or F11 to leave."
 
@@ -329,10 +330,8 @@ class QNodesDock(QDockWidget):
         self.help_btn = self._tool_button(
             "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
         )
-        self.support_btn = self._tool_button("\u2665", None, SUPPORT_TIP, "QNodesSupport")
-        self.support_btn.setStyleSheet(
-            "#QNodesSupport { color: #e0607e; font-size: 15px; font-weight: bold; padding: 0 4px; }"
-        )
+        self.support_btn = self._tool_button("Donate", None, SUPPORT_TIP, "QNodesSupport")
+        self.support_btn.setIcon(QIcon(HEART_ICON))
         self.support_btn.clicked.connect(lambda *_: self.show_support())
 
         bar.addWidget(self.add_btn)
