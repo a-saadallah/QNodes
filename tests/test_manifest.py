@@ -313,3 +313,33 @@ def test_whitebox_pack_setting_is_a_folder():
     manifests, _ = discover_manifests(ROOT / "nodepacks" / "whitebox")
     spec = manifests[0].settings["whitebox_tools"]
     assert spec["type"] == "folder" and spec["find"] == "whitebox_tools"
+
+
+def test_retry_codes_run_a_crashing_tool_once_more(tmp_path):
+    """WhiteboxTools sometimes panics (exit code 101) and runs fine the next time."""
+    from qnodes.core.manifest import run_command
+    from qnodes.core.registry import NodeContext
+
+    script = tmp_path / "flaky.py"
+    script.write_text(
+        "import os, sys\n"
+        "mark = sys.argv[1]\n"
+        "if not os.path.exists(mark):\n"
+        "    open(mark, 'w').close()\n"
+        "    print('panicked'); sys.exit(101)\n"
+        "print('fine')\n"
+    )
+    logged = []
+    ctx = NodeContext(sampling=None, is_preview=False, temp_dir=str(tmp_path), node_id="t")
+    ctx.log = logged.append
+    flaky = parse_manifest({**BASE, "retry_codes": [101]})
+    assert flaky.retry_codes == (101,)
+    out = run_command([sys.executable, str(script), str(tmp_path / "a")], ctx, flaky)
+    assert "fine" in out and any("once more" in line for line in logged), logged
+    # without retry_codes the first crash is the error
+    with pytest.raises(ManifestError, match="exited with code 101"):
+        run_command([sys.executable, str(script), str(tmp_path / "b")], ctx, parse_manifest(BASE))
+    # a tool that keeps crashing is retried only once
+    script.write_text("import sys\nsys.exit(101)\n")
+    with pytest.raises(ManifestError, match="exited with code 101"):
+        run_command([sys.executable, str(script)], ctx, flaky)

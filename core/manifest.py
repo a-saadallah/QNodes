@@ -82,6 +82,7 @@ class ToolManifest:
     description: str = ""
     policy: RunPolicy = RunPolicy.MANUAL
     success_codes: tuple[int, ...] = (0,)
+    retry_codes: tuple[int, ...] = ()  # exit codes after which the tool is run once more
     progress_regex: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     version: int = 1
@@ -153,6 +154,7 @@ def parse_manifest(data: dict[str, Any], path: str | None = None) -> ToolManifes
         description=data.get("description", ""),
         policy=RunPolicy(data.get("policy", "manual")),
         success_codes=tuple(data.get("success_codes", [0])),
+        retry_codes=tuple(data.get("retry_codes", [])),
         progress_regex=data.get("progress_regex"),
         env={str(k): str(v) for k, v in (data.get("env") or {}).items()},
         version=int(data.get("version", 1)),
@@ -493,8 +495,21 @@ def run_command(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> st
     """Run without a shell and stream output to the log.
 
     Stop is checked every 0.1 s, also while the tool prints nothing, and ends the
-    tool together with every process it started.
+    tool together with every process it started. A tool that ends with one of the
+    manifest's `retry_codes` (a program that crashes now and then, e.g. WhiteboxTools'
+    exit code 101) is run once more.
     """
+    code, lines = _run_once(args, ctx, manifest)
+    if code in manifest.retry_codes and code not in manifest.success_codes:
+        ctx.log(f"{manifest.label} crashed (exit code {code}); running it once more")
+        code, lines = _run_once(args, ctx, manifest)
+    if code not in manifest.success_codes:
+        tail = "".join(lines[-20:])
+        raise ManifestError(f"{manifest.label} exited with code {code}\n{tail}")
+    return "".join(lines)
+
+
+def _run_once(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> tuple[int, list[str]]:
     import queue
     import threading
 
@@ -554,11 +569,7 @@ def run_command(args: list[str], ctx: NodeContext, manifest: ToolManifest) -> st
             kill_process_tree(proc)
         reader.join(1.0)
         stream.close()
-    output = "".join(lines)
-    if code not in manifest.success_codes:
-        tail = "".join(lines[-20:])
-        raise ManifestError(f"{manifest.label} exited with code {code}\n{tail}")
-    return output
+    return code, lines
 
 
 def _remove_files(paths) -> None:

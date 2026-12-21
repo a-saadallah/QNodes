@@ -32,6 +32,7 @@ settings:                            # optional: how the settings dialog shows c
 policy: manual                       # manual (default) or auto
 progress_regex: "(\\d+)%"            # optional: first group = percent
 success_codes: [0]                   # optional
+retry_codes: [101]                   # optional: exit codes after which the tool runs once more
 env: { OMP_NUM_THREADS: "4" }        # optional
 version: 1                           # bump when behaviour changes (clears cached results)
 ```

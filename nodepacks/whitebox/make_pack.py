@@ -248,6 +248,7 @@ def make_pack(exe: str) -> dict:
                 }
             },
             "progress_regex": "(\\d+)%",
+            "retry_codes": [101],  # a Rust panic inside WhiteboxTools: happens now and then, runs fine again
             "version": 1,
         },
         "tools": tools,
