@@ -149,7 +149,6 @@ sdk.py             the Python node SDK (@node, Input, Output)
 qgis_nodes/        Processing nodes, layer inputs, viewer, export
 ui/                dock, editor, background task
 nodepacks/         bundled external tool manifests
-i18n/              translations (from the Plugin Builder template)
 help/              the help page: index.html (English), index.de.html (German)
 tests/             core tests (pytest, no QGIS needed)
 tests_qgis/        smoke and editor tests run inside QGIS Docker images in CI
