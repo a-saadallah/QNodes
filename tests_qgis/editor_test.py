@@ -1383,14 +1383,15 @@ from qnodes.core import support
 from qnodes.ui.support_dialog import SupportDialog
 
 # (whether it fits depends on fonts: offscreen ones are wide, so only check that it is there)
-assert dock.findChild(QToolButton, "QNodesSupport") is dock.support_btn
+# a build without donation links (company edition) has no button
+assert (dock.findChild(QToolButton, "QNodesSupport") is dock.support_btn) == support.enabled()
 assert "Support QNodes" in dock.support_btn.toolTip()
 opened = []
 sdlg = SupportDialog(dock, opener=opened.append)
 assert set(sdlg.buttons) == {link.id for link in support.LINKS}
-first = support.LINKS[0]
-sdlg.buttons[first.id].click()
-assert opened == [first.url], opened
+for link in support.LINKS[:1]:
+    sdlg.buttons[link.id].click()
+    assert opened == [link.url], opened
 sdlg.deleteLater()
 print("support dialog ok")
 

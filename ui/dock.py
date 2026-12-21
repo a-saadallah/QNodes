@@ -39,7 +39,7 @@ try:
 except ImportError:  # Qt 5
     from qgis.PyQt.QtWidgets import QShortcut
 
-from ..core import nodegroups, trust, workspace
+from ..core import nodegroups, support, trust, workspace
 from ..core.engine import Engine, RunMode, Status
 from ..core.graph import Graph, GraphError, changed_nodes
 from ..core.sampling import SamplingMode, SamplingSettings, estimate_full_runtime
@@ -347,8 +347,9 @@ class QNodesDock(QDockWidget):
         bar.addWidget(self.mode_combo)
         bar.addWidget(self.fraction_spin)
         self._region_action = bar.addWidget(self.region_btn)
-        bar.addSeparator()
-        bar.addWidget(self.support_btn)
+        if support.enabled():
+            bar.addSeparator()
+            bar.addWidget(self.support_btn)
         spacer = QWidget()
         self._grips = [self.graph_bar, bar, spacer]  # empty space that moves the floating window
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)

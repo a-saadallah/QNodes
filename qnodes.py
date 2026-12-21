@@ -69,9 +69,12 @@ class QNodes:
         )
         self.settings_action.triggered.connect(self.show_settings)
         self.iface.addPluginToMenu(MENU, self.settings_action)
-        self.support_action = QAction("\u2665 " + self.tr("Support QNodes…"), self.iface.mainWindow())
-        self.support_action.triggered.connect(self.show_support)
-        self.iface.addPluginToMenu(MENU, self.support_action)
+        from .core import support
+
+        if support.enabled():
+            self.support_action = QAction("\u2665 " + self.tr("Support QNodes…"), self.iface.mainWindow())
+            self.support_action.triggered.connect(self.show_support)
+            self.iface.addPluginToMenu(MENU, self.support_action)
         self._add_provider()
 
     def _add_provider(self) -> None:

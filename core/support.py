@@ -5,6 +5,9 @@ something back. The dialog only opens the links in the browser: nothing is sent.
 
 Replace the placeholder links before a release (``scripts/deploy.py --zip``
 warns while any are left). Remove a platform by deleting its line.
+
+A build without donations (e.g. for a company): set ``LINKS = ()``. The toolbar
+button and the Plugins menu entry are then left out.
 """
 
 from __future__ import annotations
@@ -44,6 +47,11 @@ MESSAGE = (
     "and pays for new nodes and tool packs."
 )
 OTHER_WAYS = "You can also help by reporting problems, translating the help or sharing graphs you made."
+
+
+def enabled(links: tuple[DonateLink, ...] | None = None) -> bool:
+    """Show Support QNodes at all? Not when there are no links."""
+    return bool(LINKS if links is None else links)
 
 
 def placeholders(links: tuple[DonateLink, ...] = LINKS) -> list[DonateLink]:

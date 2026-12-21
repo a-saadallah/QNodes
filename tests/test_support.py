@@ -4,7 +4,6 @@ from qnodes.core import support
 
 
 def test_links_are_https_and_unique():
-    assert support.LINKS
     assert len({link.id for link in support.LINKS}) == len(support.LINKS)
     for link in support.LINKS:
         assert link.url.startswith("https://"), link.url
@@ -17,3 +16,9 @@ def test_placeholders_are_found():
         support.DonateLink("b", "B", "https://example.org/real", "y"),
     )
     assert [link.id for link in support.placeholders(fake)] == ["a"]
+
+
+def test_no_links_means_no_button():
+    # the company edition sets LINKS = (): no toolbar button, no menu entry
+    assert support.enabled(()) is False
+    assert support.enabled() is bool(support.LINKS)
