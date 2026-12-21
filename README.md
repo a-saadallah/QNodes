@@ -153,7 +153,7 @@ help/              the help page: index.html (English), index.de.html (German)
 tests/             core tests (pytest, no QGIS needed)
 tests_qgis/        smoke and editor tests run inside QGIS Docker images in CI
 docs/              design and node pack docs
-scripts/           deploy.py (link into QGIS profile / build zip), translation helpers
+scripts/           deploy.py (link into QGIS profile / build zip)
 ```
 
 The zip built by `scripts/deploy.py --zip` contains only the plugin files, not tests,
