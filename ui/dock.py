@@ -67,6 +67,7 @@ GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group
 PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
+SUPPORT_TIP = "<b>Support QNodes</b><br>QNodes is free: donate to keep it going"
 FULL_SCREEN_TIP = "Full screen (F11): the editor fills the screen it is on. Esc or F11 to leave."
 
 
@@ -326,16 +327,13 @@ class QNodesDock(QDockWidget):
         self.dock_back_btn = self._tool_button("", "mDockify.svg", "Dock back into QGIS", "QNodesDockBack")
         self.dock_back_btn.clicked.connect(self.dock_back)
         self.help_btn = self._tool_button(
-            "",
-            "mActionHelpContents.svg",
-            "<b>Open the help (F1)</b> · Support QNodes (arrow)<pre>" + SHORTCUTS + "</pre>",
+            "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
         )
-        self.help_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        help_menu = QMenu(self.help_btn)
-        help_menu.addAction(icon("mActionHelpContents.svg"), "Help (F1)", lambda: self.show_help())
-        help_menu.addSeparator()
-        self.support_action = help_menu.addAction("\u2665  Support QNodes…", self.show_support)
-        self.help_btn.setMenu(help_menu)
+        self.support_btn = self._tool_button("\u2665", None, SUPPORT_TIP, "QNodesSupport")
+        self.support_btn.setStyleSheet(
+            "#QNodesSupport { color: #e0607e; font-size: 15px; font-weight: bold; padding: 0 4px; }"
+        )
+        self.support_btn.clicked.connect(lambda *_: self.show_support())
 
         bar.addWidget(self.add_btn)
         bar.addSeparator()
@@ -350,6 +348,8 @@ class QNodesDock(QDockWidget):
         bar.addWidget(self.mode_combo)
         bar.addWidget(self.fraction_spin)
         self._region_action = bar.addWidget(self.region_btn)
+        bar.addSeparator()
+        bar.addWidget(self.support_btn)
         spacer = QWidget()
         self._grips = [self.graph_bar, bar, spacer]  # empty space that moves the floating window
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)

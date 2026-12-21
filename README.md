@@ -163,7 +163,7 @@ docs or tooling.
 ## Support the project
 
 QNodes is free and stays free. If it is useful to you or your organisation, you can donate through
-**Support QNodes ♥** in the help button's menu (also in *Plugins › QNodes*). The links live in
+the pink **♥** on the editor's toolbar (also in *Plugins › QNodes*). The links live in
 [core/support.py](core/support.py); `scripts/deploy.py --zip` warns while they are still placeholders.
 
 ## License
