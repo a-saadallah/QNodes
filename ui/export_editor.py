@@ -26,6 +26,13 @@ def _dialog_accepted(result: Any) -> bool:
     return bool(int(getattr(result, "value", result)))
 
 
+def has_vector_dialog() -> bool:
+    """QgsVectorLayerSaveAsDialog is in QGIS's Python API only in newer QGIS 3 versions (not 3.28)."""
+    from qgis import gui
+
+    return hasattr(gui, "QgsVectorLayerSaveAsDialog")
+
+
 def vector_dialog(layer: QgsVectorLayer, parent=None):
     from qgis.gui import QgsVectorLayerSaveAsDialog as Dialog
 
@@ -139,6 +146,11 @@ def edit(scene, item, show: Callable | None = None) -> bool:
         return False
     if not isinstance(layer, (QgsVectorLayer, QgsRasterLayer)):
         scene.show_message(f"Export settings are for vector and raster layers, not {type(layer).__name__}.")
+        return False
+    if isinstance(layer, QgsVectorLayer) and not has_vector_dialog():
+        scene.show_message(
+            "Export settings for vector layers need a newer QGIS; use Path and Format instead."
+        )
         return False
     if isinstance(layer, QgsRasterLayer) and layer.providerType() != "gdal":
         scene.show_message("This raster cannot be exported with settings; use Path and Format instead.")

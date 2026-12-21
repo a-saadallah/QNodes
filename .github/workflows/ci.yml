@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 jobs:
@@ -41,23 +41,38 @@ jobs:
       image: ${{ matrix.image }}
     env:
       QT_QPA_PLATFORM: offscreen
+      PYTHONUNBUFFERED: "1"
+      PYTHONFAULTHANDLER: "1"
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tests_qgis/smoke_test.py
-      - run: python3 tests_qgis/editor_test.py
-      - run: python3 tests_qgis/params_test.py
-      - run: python3 tests_qgis/style_test.py
-      - run: python3 tests_qgis/quick_style_test.py
-      - run: python3 tests_qgis/tool_test.py
-      - run: python3 tests_qgis/region_test.py
-      - run: python3 tests_qgis/fields_test.py
-      - run: python3 tests_qgis/python_nodes_test.py
-      - run: python3 tests_qgis/install_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/smoke_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/editor_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/params_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/style_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/quick_style_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/tool_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/region_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/fields_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/python_nodes_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/install_test.py
       - name: PDAL program (for the pipeline test; the test skips without it)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: (apt-get update -qq && apt-get install -y -qq pdal) || true
-      - run: python3 tests_qgis/pdal_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/pdal_test.py
       - name: Get WhiteboxTools (for the pack test; the test skips without it)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           python3 - <<'EOF'
@@ -70,7 +85,8 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as env:
               env.write(f"QNODES_WHITEBOX={exe}\n")
           EOF
-      - run: python3 tests_qgis/whitebox_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/whitebox_test.py
 
   package:
     name: Plugin zip

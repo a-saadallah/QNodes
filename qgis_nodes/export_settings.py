@@ -175,6 +175,12 @@ def from_vector_dialog(dialog, layer: QgsVectorLayer) -> dict[str, Any]:
     return settings
 
 
+def _creation_options(dialog) -> list[str]:
+    """creationOptions() since QGIS 3.44; createOptions() before."""
+    getter = getattr(dialog, "creationOptions", None) or dialog.createOptions
+    return getter()
+
+
 def from_raster_dialog(dialog, layer: QgsRasterLayer) -> dict[str, Any]:
     """The settings of an accepted QgsRasterLayerSaveAsDialog (raw data mode) on `layer`."""
     out_crs = dialog.outputCrs()
@@ -184,7 +190,7 @@ def from_raster_dialog(dialog, layer: QgsRasterLayer) -> dict[str, Any]:
         "path": dialog.outputFileName(),
         "layer_name": dialog.outputLayerName() if hasattr(dialog, "outputLayerName") else "",
         "crs": crs_text(out_crs) if out_crs.isValid() and out_crs != layer.crs() else "",
-        "creation_options": list(dialog.creationOptions()),
+        "creation_options": list(_creation_options(dialog)),
         "extent": None,
         "resolution": None,
         "nodata": [[r.min(), r.max()] for r in dialog.noData()],
