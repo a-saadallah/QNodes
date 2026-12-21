@@ -351,7 +351,7 @@ class GroupAlgorithm(QgsProcessingAlgorithm):
             result = QgsVectorFileWriter.writeAsVectorFormatV3(
                 value, path, context.transformContext(), options
             )
-            if result[0] != QgsVectorFileWriter.NoError:
+            if result[0] != QgsVectorFileWriter.WriterError.NoError:
                 raise QgsProcessingException(f"could not write {path}: {result[1]}")
             return path
         if sdef.type == T.RASTER and isinstance(value, QgsRasterLayer):

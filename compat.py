@@ -7,7 +7,7 @@ Rules used everywhere in QNodes:
 - QGIS enums that moved into `Qgis.*` in 3.36+ are resolved here
 """
 
-from qgis.core import Qgis, QgsFeatureRequest
+from qgis.core import Qgis
 
 
 def _first(*candidates):
@@ -19,10 +19,7 @@ def _first(*candidates):
     raise AttributeError("no compatible enum found")
 
 
-NO_GEOMETRY = _first(
-    lambda: Qgis.FeatureRequestFlag.NoGeometry,  # 3.36+ / 4.x
-    lambda: QgsFeatureRequest.NoGeometry,  # 3.28 - 3.34
-)
+NO_GEOMETRY = Qgis.FeatureRequestFlag.NoGeometry  # QGIS 3.36+ and 4
 
 QGIS_VERSION_INT = Qgis.QGIS_VERSION_INT if hasattr(Qgis, "QGIS_VERSION_INT") else 0
 IS_QGIS4 = QGIS_VERSION_INT >= 40000

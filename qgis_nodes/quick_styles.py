@@ -235,10 +235,8 @@ def _interpolation(classes: bool):
     """Discrete colours (classes) or a smooth ramp; Qgis.ShaderInterpolationMethod from QGIS 3.30."""
     from qgis.core import Qgis
 
-    group = getattr(Qgis, "ShaderInterpolationMethod", None)
-    if group is not None:
-        return group.Discrete if classes else group.Linear
-    return QgsColorRampShader.Discrete if classes else QgsColorRampShader.Interpolated
+    method = Qgis.ShaderInterpolationMethod
+    return method.Discrete if classes else method.Linear
 
 
 def _band_range(layer: QgsRasterLayer, band: int) -> tuple[float, float]:

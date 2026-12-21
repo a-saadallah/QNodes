@@ -182,14 +182,9 @@ def _alg_flag(alg, name: str) -> bool:
 
 
 def _is_integer_number(param) -> bool:
-    try:
-        from qgis.core import Qgis
+    from qgis.core import Qgis
 
-        return param.dataType() == Qgis.ProcessingNumberParameterType.Integer
-    except AttributeError:
-        from qgis.core import QgsProcessingParameterNumber
-
-        return param.dataType() == QgsProcessingParameterNumber.Integer
+    return param.dataType() == Qgis.ProcessingNumberParameterType.Integer
 
 
 def _call(obj, name: str, default: Any = None) -> Any:

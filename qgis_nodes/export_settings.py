@@ -240,7 +240,7 @@ def write_vector(
     options.layerOptions = list(settings.get("layer_options") or [])
     options.forceMulti = bool(settings.get("force_multi"))
     options.includeZ = bool(settings.get("include_z"))
-    options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteFile
+    options.actionOnExistingFile = QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteFile
     if not settings.get("automatic_geometry", True):
         options.overrideGeometryType = _wkb_type(int(settings.get("geometry_type", 0)))
     transform_context = ctx.resources.get(runtime.TRANSFORM_KEY) or QgsCoordinateTransformContext()
@@ -266,7 +266,7 @@ def write_vector(
         options.feedback = ctx.feedback
     result = QgsVectorFileWriter.writeAsVectorFormatV3(layer, path, transform_context, options)
     error, message = result[0], result[1]
-    if error != QgsVectorFileWriter.NoError:
+    if error != QgsVectorFileWriter.WriterError.NoError:
         if ctx.is_canceled():
             raise RuntimeError("canceled")
         raise RuntimeError(f"could not write {os.path.basename(path)}: {message or error}")
