@@ -30,6 +30,7 @@ class QNodes:
         self.translator = None
         self.help_action = None
         self.settings_action = None
+        self.support_action = None
         self.provider = None
 
         locale = (QgsSettings().value("locale/userLocale", QLocale().name()) or "")[0:2]
@@ -68,6 +69,9 @@ class QNodes:
         )
         self.settings_action.triggered.connect(self.show_settings)
         self.iface.addPluginToMenu(MENU, self.settings_action)
+        self.support_action = QAction("\u2665 " + self.tr("Support QNodes…"), self.iface.mainWindow())
+        self.support_action.triggered.connect(self.show_support)
+        self.iface.addPluginToMenu(MENU, self.support_action)
         self._add_provider()
 
     def _add_provider(self) -> None:
@@ -106,6 +110,9 @@ class QNodes:
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None
+        if self.support_action is not None:
+            self.iface.removePluginMenu(MENU, self.support_action)
+            self.support_action = None
         if self.settings_action is not None:
             self.iface.removePluginMenu(MENU, self.settings_action)
             self.settings_action = None
@@ -142,6 +149,11 @@ class QNodes:
         from .ui.help import open_help
 
         open_help()
+
+    def show_support(self) -> None:
+        from .ui.support_dialog import SupportDialog
+
+        SupportDialog(self.iface.mainWindow()).exec()
 
     def toggle_dock(self, checked: bool) -> None:
         self._ensure_dock()

@@ -160,6 +160,12 @@ scripts/           deploy.py (link into QGIS profile / build zip), translation h
 The zip built by `scripts/deploy.py --zip` contains only the plugin files, not tests,
 docs or tooling.
 
+## Support the project
+
+QNodes is free and stays free. If it is useful to you or your organisation, you can donate through
+**Support QNodes ♥** in the help button's menu (also in *Plugins › QNodes*). The links live in
+[core/support.py](core/support.py); `scripts/deploy.py --zip` warns while they are still placeholders.
+
 ## License
 
 GPL-2.0-or-later. See [LICENSE](LICENSE).

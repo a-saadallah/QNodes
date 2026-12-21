@@ -1376,6 +1376,21 @@ assert len([n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]) == 2
 assert REROUTE in {t.id for t in rsc.registry}
 print("reroute points ok")
 
+# Help menu › Support QNodes: one button per donation link, opening only that link
+from qnodes.core import support
+from qnodes.ui.support_dialog import SupportDialog
+
+help_texts = [a.text() for a in dock.help_btn.menu().actions()]
+assert any("Support QNodes" in t for t in help_texts), help_texts
+opened = []
+sdlg = SupportDialog(dock, opener=opened.append)
+assert set(sdlg.buttons) == {link.id for link in support.LINKS}
+first = support.LINKS[0]
+sdlg.buttons[first.id].click()
+assert opened == [first.url], opened
+sdlg.deleteLater()
+print("support dialog ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

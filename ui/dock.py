@@ -326,8 +326,16 @@ class QNodesDock(QDockWidget):
         self.dock_back_btn = self._tool_button("", "mDockify.svg", "Dock back into QGIS", "QNodesDockBack")
         self.dock_back_btn.clicked.connect(self.dock_back)
         self.help_btn = self._tool_button(
-            "", "mActionHelpContents.svg", "<b>Open the help (F1)</b><pre>" + SHORTCUTS + "</pre>"
+            "",
+            "mActionHelpContents.svg",
+            "<b>Open the help (F1)</b> · Support QNodes (arrow)<pre>" + SHORTCUTS + "</pre>",
         )
+        self.help_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        help_menu = QMenu(self.help_btn)
+        help_menu.addAction(icon("mActionHelpContents.svg"), "Help (F1)", lambda: self.show_help())
+        help_menu.addSeparator()
+        self.support_action = help_menu.addAction("\u2665  Support QNodes…", self.show_support)
+        self.help_btn.setMenu(help_menu)
 
         bar.addWidget(self.add_btn)
         bar.addSeparator()
@@ -368,7 +376,7 @@ class QNodesDock(QDockWidget):
             )
         )
         self.frame_btn.clicked.connect(lambda: self.view.frame())
-        self.help_btn.clicked.connect(self.show_help)
+        self.help_btn.clicked.connect(lambda *_: self.show_help())
         self.settings_btn.clicked.connect(lambda *_: self.open_settings())
         return bar
 
@@ -467,6 +475,12 @@ class QNodesDock(QDockWidget):
     def show_help(self, section: str = "") -> None:
         if not open_help(section):
             self._message("The help file is missing from the plugin folder (help/index.html).")
+
+    def show_support(self) -> None:
+        """Donation links (Help menu › Support QNodes)."""
+        from .support_dialog import SupportDialog
+
+        SupportDialog(self).exec()
 
     def _set_state(self, state: str, text: str | None = None) -> None:
         color = theme.DOCK_STATE_COLORS.get(state, theme.DOCK_STATE_COLORS["idle"])

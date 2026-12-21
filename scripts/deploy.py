@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -86,7 +87,16 @@ def build_zip() -> Path:
             if f.is_file():
                 z.write(f, Path("qnodes") / rel)
     print(f"built {out}")
+    warn_placeholders()
     return out
+
+
+def warn_placeholders() -> None:
+    """The donation links in core/support.py must be real before a release."""
+    text = (PLUGIN / "core" / "support.py").read_text(encoding="utf-8")
+    left = re.findall(r'"(https://[^"]*YOUR-[^"]*)"', text)
+    if left:
+        print("WARNING: placeholder donation links in core/support.py:", *left, sep="\n  ")
 
 
 def main() -> None:
