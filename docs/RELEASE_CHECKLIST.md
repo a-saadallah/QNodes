@@ -10,7 +10,7 @@ results look right.
 - [ ] All QGIS suites on the newest QGIS and the current LTR (Windows):
       smoke, editor, params, style, quick_style, tool, region, fields, python_nodes, install,
       pdal, whitebox (`QNODES_WHITEBOX` set)
-- [ ] CI is green on `dev`: QGIS 3.40, 3.44 and latest (Linux), core tests on Windows, macOS and Linux
+- [ ] CI is green on `main`: QGIS 3.40, 3.44 and latest (Linux), core tests on Windows and Linux
 - [ ] `python scripts/deploy.py --zip` prints no placeholder warning; the zip has no tests,
       binaries or `__pycache__`
 - [ ] The zip installs into a **fresh QGIS profile** (*Plugins › Install from ZIP*) on the
