@@ -10,17 +10,16 @@ jobs:
   core:
     name: Core tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # GitHub's macOS runners are sometimes not available; that must not fail the run.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # No macOS: GitHub often has no macOS runner free, and these tests are plain Python.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.9", "3.12"]
         exclude:
           # Python 3.9 is no longer available on the newest Ubuntu runner;
-          # it is still tested on Windows and macOS (QGIS bundles 3.9+).
+          # it is still tested on Windows (QGIS bundles 3.9+).
           - os: ubuntu-latest
             python: "3.9"
     steps:
@@ -101,7 +100,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python scripts/deploy.py --zip
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: qnodes-plugin-zip
           path: dist/*.zip
