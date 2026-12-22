@@ -8,7 +8,7 @@ qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Node-based, non-destructive processing: build live, reusable workflows from nodes.
-version=0.1.2
+version=0.1.3
 author=Ahmed Saadallah
 email=saadallah.ahmed@gmail.com
 
@@ -21,6 +21,9 @@ repository=https://github.com/a-saadallah/QNodes
 # Recommended items:
 hasProcessingProvider=yes
 changelog=
+    0.1.3
+    - No longer experimental
+    - Fixed: processing nodes could fail at random with "QgsMapLayerStore has been deleted"
     0.1.2
     - Qt6 / QGIS 4: QGIS enums written in their scoped form everywhere
     - Export node: Format moved under Advanced (the file ending picks the format)
@@ -40,6 +43,6 @@ tags=processing,model,nodes,workflow,non-destructive,point cloud,remote sensing
 homepage=https://github.com/a-saadallah/QNodes
 category=Analysis
 icon=icon.png
-experimental=True
+experimental=False
 deprecated=False
 server=False
