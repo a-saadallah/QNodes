@@ -35,8 +35,8 @@ reload. QGIS treats every folder in that path as a plugin, so keep other folders
 
 **From a zip:**
 
-1. Get `qnodes-<version>.zip`: from the latest
-   [CI run](https://github.com/a-saadallah/QNodes/actions) (artifact *qnodes-plugin-zip*),
+1. Get `qnodes-<version>.zip` from the
+   [Releases](https://github.com/a-saadallah/QNodes/releases) page,
    or build it with `python scripts/deploy.py --zip` (written to `dist/`).
 2. In QGIS: *Plugins › Manage and Install Plugins › Install from ZIP*.
 3. Open *Plugins › QNodes › QNodes Editor*.

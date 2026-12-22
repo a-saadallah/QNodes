@@ -463,10 +463,10 @@ def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -
     layer = QgsProcessingUtils.mapLayerFromString(value, context)
     if layer is None:
         return value  # a file path: fine as is
-    store = context.temporaryLayerStore()
-    if store.mapLayer(layer.id()) is not None:
-        layer = store.takeMapLayer(layer)
-    return layer
+    # takeResultLayer, not temporaryLayerStore(): a store wrapper can be a stale one left
+    # by an earlier context at the same address ("QgsMapLayerStore has been deleted").
+    taken = context.takeResultLayer(layer.id())
+    return taken if taken is not None else layer
 
 
 def register(registry: NodeRegistry) -> tuple[int, int]:
