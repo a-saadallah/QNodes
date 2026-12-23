@@ -1,0 +1,4 @@
+exclude:
+  - DESIGN.md
+  - RELEASE_CHECKLIST.md
+  - node-packs.md

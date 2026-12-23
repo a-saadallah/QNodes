@@ -45,7 +45,7 @@ Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile
 
 ## Using the editor
 
-New to QNodes? The [tutorial](docs/tutorial/index.html) builds five graphs step by step, with
+New to QNodes? The [tutorial](https://a-saadallah.github.io/QNodes/tutorial/) builds five graphs step by step, with
 screenshots, using only tools that come with QGIS.
 
 The built-in help explains every symbol, colour and shortcut: press **F1** in the editor,
