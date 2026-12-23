@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QNodes tutorial: node-based processing in QGIS</title>
+<style>
+  :root {
+    --ink: #1d2327; --muted: #5b6770; --line: #dfe3e6; --paper: #ffffff; --soft: #f5f7f8;
+    --accent: #1f6658; --accent-soft: #e5f2ef; --warn: #8a5a00; --warn-soft: #fff4dc;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; color: var(--ink); background: var(--paper);
+    font: 16px/1.6 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  header.hero {
+    background: #1d1f21; color: #eef1f2; padding: 48px 24px 40px;
+    border-bottom: 4px solid var(--accent);
+  }
+  header.hero .wrap { max-width: 980px; margin: 0 auto; }
+  header.hero h1 { margin: 0 0 8px; font-size: 2.2rem; line-height: 1.2; }
+  header.hero p { margin: 0; max-width: 720px; color: #c4cbcf; font-size: 1.1rem; }
+  .layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 230px 1fr; gap: 40px; padding: 32px 24px 64px; }
+  nav.toc { position: sticky; top: 16px; align-self: start; font-size: 0.92rem; }
+  nav.toc h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  nav.toc li { counter-increment: toc; }
+  nav.toc a {
+    display: block; padding: 5px 10px; border-left: 2px solid var(--line); color: var(--ink); text-decoration: none;
+  }
+  nav.toc a::before { content: counter(toc) ". "; color: var(--muted); }
+  nav.toc a:hover { border-left-color: var(--accent); background: var(--soft); }
+  main { min-width: 0; max-width: 860px; }
+  section { padding-top: 8px; margin-bottom: 48px; }
+  h2 { font-size: 1.6rem; margin: 0 0 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h2 .n { color: var(--accent); margin-right: 8px; }
+  h3 { font-size: 1.15rem; margin: 28px 0 6px; }
+  .lead { color: var(--muted); margin-top: 0; }
+  a { color: var(--accent); }
+  figure { margin: 20px 0 24px; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 6px; }
+  figure.map img { max-width: 620px; }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  ol.steps { padding-left: 0; list-style: none; counter-reset: step; }
+  ol.steps > li { counter-increment: step; position: relative; padding: 2px 0 10px 40px; }
+  ol.steps > li::before {
+    content: counter(step); position: absolute; left: 0; top: 2px; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-size: 0.85rem; font-weight: 600; text-align: center; line-height: 26px;
+  }
+  kbd {
+    font: 0.85em/1 ui-monospace, Consolas, monospace; padding: 2px 6px; border: 1px solid #c9cfd3;
+    border-bottom-width: 2px; border-radius: 4px; background: var(--soft); white-space: nowrap;
+  }
+  code { font: 0.9em ui-monospace, Consolas, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre { background: #1d1f21; color: #e6e6e6; padding: 12px 16px; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; color: inherit; }
+  .ui { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 20px; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  .note, .tip, .warn { border-left: 4px solid; padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 16px 0; }
+  .tip { border-color: var(--accent); background: var(--accent-soft); }
+  .note { border-color: #8aa0ad; background: var(--soft); }
+  .warn { border-color: #d39b2a; background: var(--warn-soft); }
+  .tip b:first-child, .note b:first-child, .warn b:first-child { margin-right: 6px; }
+  .chip { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+  .chip.preview { background: #4a3a12; color: #f0b84a; }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; padding: 24px; text-align: center; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; }
+    .pair { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>QNodes tutorial</h1>
+    <p>Build live, reusable processing workflows in QGIS by connecting nodes. This guide walks you from your first
+    graph to a numbered point grid, using only tools that come with QGIS.</p>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#install">Install and open</a></li>
+    <li><a href="#editor">The editor</a></li>
+    <li><a href="#first">Your first graph</a></li>
+    <li><a href="#sampling">Previews and Live</a></li>
+    <li><a href="#values">Values that drive tools</a></li>
+    <li><a href="#fields">Per-feature values</a></li>
+    <li><a href="#grid">A numbered point grid</a></li>
+    <li><a href="#export">Run full and export</a></li>
+    <li><a href="#tidy">Frames and groups</a></li>
+    <li><a href="#keys">Shortcuts</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- ===================================================================== -->
+<section id="install">
+<h2><span class="n">1</span>Install and open QNodes</h2>
+<p class="lead">You need QGIS 3.40 or newer (QGIS 4 works too) on Windows, Linux or macOS.</p>
+<ol class="steps">
+  <li>In QGIS, open <span class="ui">Plugins › Manage and Install Plugins…</span></li>
+  <li>Search for <b>QNodes</b> and click <span class="ui">Install Plugin</span>.</li>
+  <li>Open the editor from <span class="ui">Plugins › QNodes › QNodes Editor</span>, or with the QNodes icon on the toolbar.</li>
+</ol>
+<p>The editor opens as a panel. Dock it under the map or pull it out into its own window. Press <kbd>F11</kbd> in the
+editor to make it fill the screen.</p>
+<div class="note"><b>Your data is safe.</b> QNodes never changes your layers. Every result is a new, temporary layer
+until you export it on purpose.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="editor">
+<h2><span class="n">2</span>The editor at a glance</h2>
+<figure>
+  <img src="img/01-new-graph.png" alt="An empty QNodes graph with the toolbar on top">
+  <figcaption>An empty graph. The canvas tells you the two ways to start.</figcaption>
+</figure>
+<table>
+  <tr><th>Part</th><th>What it does</th></tr>
+  <tr><td><span class="ui">Tabs</span> (top left)</td><td>Each tab is a graph. A project can hold as many as you like; they are saved in the QGIS project.</td></tr>
+  <tr><td><span class="ui">Add node</span></td><td>Opens the node search (same as <kbd>Shift</kbd>+<kbd>A</kbd>).</td></tr>
+  <tr><td><span class="ui">Run preview</span> / <span class="ui">Run full</span> / <span class="ui">Stop</span></td><td>Run the graph on a small sample, run it on all data, or stop at any time.</td></tr>
+  <tr><td><span class="ui">Live</span></td><td>When on, the preview runs again by itself after every change.</td></tr>
+  <tr><td><span class="ui">Sample</span></td><td>How the preview sample is taken, and how big it is.</td></tr>
+  <tr><td>Icons on the right</td><td>Graphs menu, settings, full screen and the built-in help (<kbd>F1</kbd>).</td></tr>
+  <tr><td>Status bar (bottom)</td><td>What the last run did, and the <span class="ui">Log</span> with details.</td></tr>
+</table>
+
+<h3>Adding nodes</h3>
+<p>There are two ways to put something on the canvas:</p>
+<ul>
+  <li><b>Layers:</b> drag a layer from the QGIS <span class="ui">Layers</span> panel onto the canvas. It becomes a
+  <span class="ui">Vector Layer</span> (or Raster Layer) node.</li>
+  <li><b>Tools:</b> press <kbd>Shift</kbd>+<kbd>A</kbd>, <kbd>Tab</kbd> or double-click the canvas, then type.
+  Every QGIS Processing algorithm is a node, and QNodes adds a few of its own (Number, Math, Viewer, Export, styles, …).</li>
+</ul>
+<figure>
+  <img src="img/01b-search.png" alt="The node search listing Translate tools">
+  <figcaption>The node search. Results are grouped by topic, the best match first; the provider (QGIS, GDAL, GRASS) is shown on the right.</figcaption>
+</figure>
+<p>To <b>connect</b> two nodes, drag from an output (a dot on the right side of a node) to an input (a dot on the left
+side of another node). The dot's colour tells you what it carries: green for vector layers, orange for rasters, grey
+for numbers. Only sockets that fit can be connected.</p>
+<div class="tip"><b>Tip</b> Drop a link on empty canvas: the search opens and only lists nodes that can take that link.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="first">
+<h2><span class="n">3</span>Your first graph: buffer trees</h2>
+<p class="lead">Goal: draw an 8 m circle around every tree of a point layer, and see it on the map.</p>
+<ol class="steps">
+  <li>Drag your point layer (here <b>Trees</b>) from the Layers panel onto the canvas.</li>
+  <li>Press <kbd>Shift</kbd>+<kbd>A</kbd>, type <code>buffer</code> and choose <span class="ui">Buffer</span> (QGIS native).</li>
+  <li>Connect <span class="ui">Layer</span> of the Vector Layer node to <span class="ui">Input layer</span> of Buffer.</li>
+  <li>Set <span class="ui">Distance</span> to <code>8</code>: click the field and type, or drag it left and right.</li>
+  <li>Add a <span class="ui">Viewer</span> node and connect <span class="ui">Buffered</span> to it.</li>
+  <li>Press <span class="ui">Run preview</span> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</li>
+</ol>
+<figure>
+  <img src="img/02-first-graph.png" alt="Vector Layer, Buffer and Viewer nodes connected">
+  <figcaption>Three nodes. The orange <span class="chip preview">PREVIEW 10%</span> tag says the result was made from a sample.</figcaption>
+</figure>
+<p>The result appears on the map, in a layer group called <b>QNodes Preview</b>. Only the trees in the middle have
+circles: the preview worked on a sample of 10 % of the data, so it was instant.</p>
+<figure class="map">
+  <img src="img/02-first-map.png" alt="Map with buffers around the central trees only">
+  <figcaption>The preview: buffers around the trees inside the sample region; the other trees are left out.</figcaption>
+</figure>
+<p>Now change the distance to <code>12</code> and run again. Only Buffer and what comes after it run again; the rest is
+taken from the cache. That is what makes QNodes fast to experiment with.</p>
+<div class="tip"><b>Tip</b> <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click a node's header to send it to the Viewer, without
+dragging a link. Double-click a node's body to see all its parameters in the familiar QGIS Processing panel.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="sampling">
+<h2><span class="n">4</span>Previews and Live</h2>
+<p class="lead">Previews run on part of the data, so you can try things quickly even on big layers.</p>
+<p>The sample is taken where data enters the graph (layer nodes, and tools that create data such as Create grid).
+Everything after that works on less data. Pick the mode in the toolbar's <span class="ui">Sample</span> list:</p>
+<table>
+  <tr><th>Mode</th><th>What the preview uses</th></tr>
+  <tr><td><span class="ui">Preview region</span></td><td>Features in a box around the centre of the data, big enough for the chosen share (the default). Click the rectangle button to draw your own region on the map.</td></tr>
+  <tr><td><span class="ui">Random %</span></td><td>A random share of the features, the same ones every time.</td></tr>
+  <tr><td><span class="ui">First N features</span></td><td>The first N features of each input layer.</td></tr>
+  <tr><td><span class="ui">Low resolution</span></td><td>Rasters at coarser pixels.</td></tr>
+  <tr><td><span class="ui">Full data</span></td><td>No sampling: previews use everything.</td></tr>
+</table>
+<p>Turn on <span class="ui">Live</span> and the preview runs again shortly after every change: type a new distance and
+watch the map follow.</p>
+<div class="note"><b>Which nodes run?</b> Only nodes that lead to a <span class="ui">Viewer</span> or an
+<span class="ui">Export</span>. Unfinished branches can stay on the canvas; they are simply skipped.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="values">
+<h2><span class="n">5</span>Values that drive tools</h2>
+<p class="lead">Goal: tree cover per parcel, with the crown size controlled by one number.</p>
+<p>Any input with a value field can also take a link. Here a <span class="ui">Number</span> node (the crown radius)
+goes through <span class="ui">Math</span> (× 1.5 for a safety margin) into the buffer distance.</p>
+<ol class="steps">
+  <li>Add <span class="ui">Number</span> (value <code>4</code>) and <span class="ui">Math</span> (operation
+  <code>multiply</code>, B <code>1.5</code>). Connect Number → A and Math's <span class="ui">Value</span> → Buffer's
+  <span class="ui">Distance</span>. The distance field disappears: it now comes from the link.</li>
+  <li>Add <span class="ui">Dissolve</span> after Buffer to merge touching crowns into one shape.</li>
+  <li>Drag the <b>Parcels</b> layer in and add <span class="ui">Intersection</span>: Dissolve → Input layer,
+  Parcels → Overlay layer. Each piece of tree cover now knows its parcel.</li>
+  <li>Add a <span class="ui">Single colour</span> style node (category <i>Style</i>) before the Viewer and pick a green.</li>
+</ol>
+<figure>
+  <img src="img/03-values-graph.png" alt="Graph with Number and Math feeding Buffer, then Dissolve, Intersection, style and Viewer">
+  <figcaption>One number controls the whole result. Change it and everything after it updates.</figcaption>
+</figure>
+<figure class="map">
+  <img src="img/03-values-map.png" alt="Map of green tree cover cut by parcel boundaries">
+  <figcaption>Tree cover cut along the parcel boundaries, styled by the Single colour node.</figcaption>
+</figure>
+<div class="tip"><b>Tip</b> Style nodes never recompute anything: change a colour and only the map is redrawn. The style is
+also written into exported files.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="fields">
+<h2><span class="n">6</span>Per-feature values with field nodes</h2>
+<p class="lead">Goal: oaks get a 7 m crown, every other tree 3 m.</p>
+<p>A Number gives every feature the same value. <b>Field nodes</b> give each feature its own: an attribute, the area,
+a test, a calculation. A chain of field nodes becomes one QGIS expression, shown at the bottom of each field node
+(<code>ƒ …</code>), and QGIS evaluates it per feature. Field sockets are drawn as diamonds.</p>
+<ol class="steps">
+  <li>Add <span class="ui">Attribute</span> and pick the field <code>species</code>.</li>
+  <li>Add a <span class="ui">String</span> node with the text <code>oak</code>.</li>
+  <li>Add <span class="ui">Compare</span> (test <code>=</code>): Attribute → A, String → B.</li>
+  <li>Add <span class="ui">Switch</span>: Compare → Condition, If true <code>7</code>, If false <code>3</code>.</li>
+  <li>Connect Switch → Buffer's <span class="ui">Distance</span>.</li>
+  <li>Add a <span class="ui">Categorized</span> style node on <code>species</code> before the Viewer.</li>
+</ol>
+<figure>
+  <img src="img/04-fields-graph.png" alt="Attribute, String, Compare and Switch field nodes feeding the Buffer distance">
+  <figcaption>The Switch shows the expression it builds: <code>if("species" = 'oak', 7, 3)</code>.</figcaption>
+</figure>
+<figure class="map">
+  <img src="img/04-fields-map.png" alt="Map with large blue circles for oaks and small red and yellow circles for other trees">
+  <figcaption>Big crowns for oaks, small ones for beech and lime, coloured by species.</figcaption>
+</figure>
+<div class="tip"><b>Tip</b> The <span class="ui">Expression</span> field node takes any QGIS expression, with
+<code>{a}</code>, <code>{b}</code>, <code>{c}</code> for its inputs. Click its text to open QGIS's expression builder.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="grid">
+<h2><span class="n">7</span>A numbered point grid</h2>
+<p class="lead">Goal: a staggered grid of points, numbered row by row from top left to bottom right.</p>
+<p>This lesson builds the points from nothing, so no input layer is needed.</p>
+<ol class="steps">
+  <li>Add two <span class="ui">Number</span> nodes for the horizontal and vertical spacing (here <code>20</code> m each).</li>
+  <li>Add <span class="ui">Create grid</span>: <span class="ui">Grid type</span> <code>Point</code>, choose the
+  <span class="ui">Grid extent</span> and the CRS, and connect the two numbers to the spacings.</li>
+  <li>Add two <span class="ui">Math</span> nodes (multiply by <code>0.5</code>) that halve the spacings.</li>
+  <li>Add <span class="ui">Translate</span>: grid → Input layer, the half spacings → Offset distance x and y. This is
+  the second, shifted set of points.</li>
+  <li>Add <span class="ui">Merge vector layers</span> and connect <i>both</i> the grid and the translated points to
+  its <span class="ui">Input layers</span>. It is a multi-input (drawn as a pill) and takes any number of links.</li>
+  <li>Add <span class="ui">Add autoincremental field</span> with the settings below.</li>
+  <li>Add <span class="ui">Single colour</span>, then <span class="ui">Simple labels</span> on the field <code>nr</code>, then the Viewer.</li>
+</ol>
+<table>
+  <tr><th>Add autoincremental field</th><th>Value</th></tr>
+  <tr><td>Field name</td><td><code>nr</code></td></tr>
+  <tr><td>Start values at</td><td><code>1</code></td></tr>
+  <tr><td>Sort expression (under Advanced)</td><td><code>round(-$y, 2) + $x / 1e9</code></td></tr>
+  <tr><td>Sort ascending</td><td>yes</td></tr>
+</table>
+<figure>
+  <img src="img/05-grid-graph.png" alt="Graph: Numbers, Create grid, Math, Translate, Merge vector layers, Add autoincremental field, style, labels, Viewer">
+  <figcaption>The spacing numbers drive the grid and, halved, the offset of the second set of points.</figcaption>
+</figure>
+<figure class="map">
+  <img src="img/05-grid-map.png" alt="Staggered grid of points numbered 1 to 100 from top left to bottom right">
+  <figcaption>Numbered from top left to bottom right, each staggered row on its own.</figcaption>
+</figure>
+<h3>How the sort expression works</h3>
+<p>The expression makes one number per point. Sorting by it gives the order you want:</p>
+<ul>
+  <li><code>round(-$y, 2)</code> sorts the rows. The minus sign puts the highest row first. Rounding to the
+  centimetre gives points of one row exactly the same value.</li>
+  <li><code>$x / 1e9</code> sorts the points within a row from left to right. In a metric CRS such as EPSG:2056 it
+  stays below 0.01, the step between two rows, so it never mixes rows.</li>
+</ul>
+<div class="warn"><b>Note</b> This works in metric CRSs when rows are at least about 1 cm apart. For a CRS in degrees,
+reproject first. For very dense grids use <code>round(-$y, 1) + $x / 1e8</code>.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section id="export">
+<h2><span class="n">8</span>Run full and export</h2>
+<p class="lead">Previews are for trying. When you are happy, run on all data and write a file.</p>
+<ol class="steps">
+  <li>Add an <span class="ui">Export</span> node and connect your result to its <span class="ui">Layer</span>.</li>
+  <li>Click <span class="ui">Path</span> and choose a file, e.g. <code>tree_cover.gpkg</code>. The file ending picks
+  the format (GeoPackage, Shapefile, GeoTIFF, …).</li>
+  <li>Optionally open <span class="ui">Export settings…</span> for the layer name, encoding, CRS and the other options of
+  QGIS's own export dialog.</li>
+  <li>Press <span class="ui">Run full</span> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>).</li>
+</ol>
+<figure>
+  <img src="img/07-export-graph.png" alt="Graph with a Viewer and an Export node after a full run">
+  <figcaption>After <span class="ui">Run full</span>: no preview tags, and the export is written.</figcaption>
+</figure>
+<ul>
+  <li><b>Run full is the only run that writes files.</b> Previews never touch the disk.</li>
+  <li><b>Stopping is always safe.</b> An export writes to a temporary file and only replaces the old file when it is
+  complete.</li>
+  <li>After a preview, the status bar estimates how long a full run will take.</li>
+</ul>
+</section>
+
+<!-- ===================================================================== -->
+<section id="tidy">
+<h2><span class="n">9</span>Keep big graphs tidy: frames and groups</h2>
+<figure>
+  <img src="img/06-groups-graph.png" alt="A green frame titled Tree crowns around a layer, a number and a group node called Crown buffers">
+  <figcaption>A frame (green box) and a group node (<b>Crown buffers</b>, which holds Buffer and Dissolve).</figcaption>
+</figure>
+<h3>Frames</h3>
+<p>Select some nodes and press <kbd>Ctrl</kbd>+<kbd>J</kbd>: a coloured box with a title is drawn around them. Drag its
+title to move everything inside. Frames only organise; they change nothing.</p>
+<h3>Groups</h3>
+<p>Select nodes and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. They become one node; every link into the selection becomes an
+input, every link out of it an output. Double-click the group (or press <kbd>Tab</kbd>) to edit what is inside, and
+<kbd>U</kbd> to go back out. Rename it with right-click.</p>
+<ul>
+  <li><b>Reuse:</b> copies of a group share the inside. Edit one and all of them change.</li>
+  <li><b>Library:</b> right-click › <span class="ui">Save to library…</span> offers the group in the search in every
+  project. Set a team library folder in the settings to share groups with colleagues.</li>
+  <li><b>Processing tool:</b> every library group also appears in the QGIS Processing Toolbox, so you can use it in
+  models, batch runs and scripts.</li>
+</ul>
+<h3>Share and save</h3>
+<ul>
+  <li>Graphs are saved with the QGIS project. Save the project to keep them.</li>
+  <li>Right-click a tab › <span class="ui">Export graph…</span> saves a <code>.qgn</code> file that a colleague can open
+  with <span class="ui">Graphs › Import graph…</span></li>
+</ul>
+</section>
+
+<!-- ===================================================================== -->
+<section id="keys">
+<h2><span class="n">10</span>Shortcuts</h2>
+<table>
+  <tr><th>Keys / mouse</th><th>Does</th></tr>
+  <tr><td><kbd>Shift</kbd>+<kbd>A</kbd> · <kbd>Tab</kbd> · double-click canvas</td><td>Add a node</td></tr>
+  <tr><td>Drag a layer from the Layers panel</td><td>Add a layer node</td></tr>
+  <tr><td>Drag socket → socket</td><td>Connect</td></tr>
+  <tr><td>Drag a node onto a link</td><td>Insert it there</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+right-drag</td><td>Cut the links you draw across</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Run preview</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>Run full</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Stop the run</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click a node</td><td>Show it in the Viewer</td></tr>
+  <tr><td>Double-click node body</td><td>All parameters (QGIS Processing panel)</td></tr>
+  <tr><td><kbd>Alt</kbd>+click a value</td><td>Data-defined expression</td></tr>
+  <tr><td><kbd>Shift</kbd>+<kbd>D</kbd></td><td>Duplicate</td></tr>
+  <tr><td><kbd>M</kbd> · <kbd>H</kbd></td><td>Mute (bypass) · collapse a node</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd></td><td>Group · ungroup</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td><td>Frame the selection</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo (each graph has its own history)</td></tr>
+  <tr><td><kbd>F11</kbd> · <kbd>F1</kbd></td><td>Full screen · help</td></tr>
+</table>
+<p>The built-in help (<kbd>F1</kbd> in the editor) explains every symbol, colour and setting in detail.</p>
+</section>
+
+</main>
+</div>
+
+<footer>
+  QNodes is free and open source (GPL-2.0).
+  <a href="https://github.com/a-saadallah/QNodes">Source code</a> ·
+  <a href="https://github.com/a-saadallah/QNodes/issues">Report a problem</a>
+</footer>
+
+</body>
+</html>
