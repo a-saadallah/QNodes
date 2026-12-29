@@ -171,10 +171,10 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
             "type": "filters.crop",
             "bounds": f"([{r.xMinimum()}, {r.xMaximum()}], [{r.yMinimum()}, {r.yMaximum()}])",
         }
-        # the region is in the layer's CRS already. Filter needs an expression (QGIS syntax:
-        # QGIS translates it for PDAL)
+        # The region is already in the layer's CRS. pdal:filter takes a QGIS expression, which
+        # QGIS translates for PDAL.
         x0, x1, y0, y1 = (f"{v:.10f}" for v in (r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
-        box = f"X >= {x0} AND X <= {x1} AND Y >= {y0} AND Y <= {y1}"  # fixed point: no 1e-05
+        box = f"X >= {x0} AND X <= {x1} AND Y >= {y0} AND Y <= {y1}"  # fixed-point, never 1e-05
         alg, params = "pdal:filter", {"FILTER_EXPRESSION": box}
     path = _pdal_sample(layer.source(), (stage,), ctx)
     if path is None:  # no pdal program: QGIS's own tool, on the main thread
@@ -211,8 +211,8 @@ def _pdal_sample(source: str, stages: tuple, ctx: NodeContext, copc_only: bool =
 
 
 def _processing_copc(alg: str, params: dict, ctx: NodeContext) -> str:
-    """Run one of QGIS's PDAL tools, writing COPC, on the main thread (made in a run's thread,
-    their point cloud layers crash QGIS 4 now and then). The result file."""
+    """Run one of QGIS's PDAL tools on the main thread, writing COPC; returns the result file.
+    (Made in a run's thread, their point cloud layers crash QGIS 4 now and then.)"""
     from ..core import pdalpipe
 
     os.makedirs(ctx.temp_dir, exist_ok=True)
