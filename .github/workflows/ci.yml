@@ -75,10 +75,12 @@ jobs:
           head -2 /etc/os-release
           # pdal is in Ubuntu's "universe" section, which the QGIS images leave out
           if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
-            sed -i 's/^Components: main$/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources
-          elif [ -f /etc/apt/sources.list ]; then
-            sed -i 's/ main$/ main universe/' /etc/apt/sources.list
+            sed -i 's/^Components:.*/Components: main restricted universe/' /etc/apt/sources.list.d/ubuntu.sources
           fi
+          if [ -f /etc/apt/sources.list ]; then
+            sed -i -E 's/^(deb .*) main( restricted)?$/\1 main restricted universe/' /etc/apt/sources.list
+          fi
+          grep -hs "^Components\|^deb \|^URIs\|^Suites" /etc/apt/sources.list.d/*.sources /etc/apt/sources.list || true
           (apt-get update -qq && apt-get install -y -qq pdal && pdal --version) || true
       - if: ${{ !cancelled() }}
         run: python3 tests_qgis/pdal_test.py
