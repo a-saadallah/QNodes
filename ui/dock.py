@@ -1578,7 +1578,13 @@ class QNodesDock(QDockWidget):
         for key in [k for k in self.viewer_layers if k[0] == tab.id]:
             self._remove_preview(key)
         group = self._preview_group(tab, create=False)
-        if group is not None and group.parent() is not None:
+        if group is None or group.parent() is None:
+            return
+        if group.children():
+            # The user put their own layers or groups in here: removing the group would remove
+            # those layers from the project. Keep it for them, as an ordinary group.
+            group.removeCustomProperty(GROUP_GRAPH_KEY)
+        else:
             group.parent().removeChildNode(group)
 
     # =========================================================================

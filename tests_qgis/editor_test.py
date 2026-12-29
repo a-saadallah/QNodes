@@ -1437,6 +1437,26 @@ for offered, answer in ((copy | move, copy), (move, Qt.DropAction.IgnoreAction))
 assert QgsProject.instance().mapLayer(pts.id()) is not None
 print("layer drop is a copy ok")
 
+# deleting a graph removes its preview group, but never a layer the user put in that group
+mine = QgsVectorLayer("Point?crs=EPSG:3857", "Mine", "memory")
+QgsProject.instance().addMapLayer(mine, False)
+mine_id, gone_group_name = mine.id(), None
+gone_tab = dock.new_graph()
+gone_group = dock._preview_group(gone_tab)
+gone_group.addLayer(mine)
+gone_group_name = gone_group.name()
+empty_tab = dock.new_graph()
+empty_group_name = dock._preview_group(empty_tab).name()
+dock.delete_graph(dock.tabs.index(gone_tab), confirm=False)
+dock.delete_graph(dock.tabs.index(empty_tab), confirm=False)
+pump()
+assert QgsProject.instance().mapLayer(mine_id) is not None, "the user's layer was removed"
+kept = QgsProject.instance().layerTreeRoot().findLayer(mine_id)
+assert kept is not None and kept.parent().name() == gone_group_name
+preview_top = QgsProject.instance().layerTreeRoot().findGroup("QNodes Preview")
+assert empty_group_name not in [c.name() for c in preview_top.children()], "an empty preview group stays"
+print("deleting a graph keeps the user's layers ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 
