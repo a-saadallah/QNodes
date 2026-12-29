@@ -88,7 +88,8 @@ Rules:
 ## Node providers
 
 1. **Processing algorithms** (automatic): parameters are mapped by their type string;
-   destination parameters become outputs (`TEMPORARY_OUTPUT`). Algorithms with an unsupported
+   destination parameters become outputs (`TEMPORARY_OUTPUT`; point clouds a `.copc.laz` in the run's temp
+   folder when the tool can write COPC, so they never need indexing). Algorithms with an unsupported
    *required* parameter are skipped, and algorithms that modify their input in place are
    excluded.
 2. **Built-in nodes**: values, math, layer inputs, viewer, export.
@@ -223,8 +224,10 @@ Both are versioned from day one because other people will write graphs and packs
       `pipeline` value (source file + stage dicts, no layers); → Point cloud (COPC) / → Raster (writers.gdal)
       run it once with `pdal pipeline`. The chain is shown on each node (⛓). PDAL from QGIS, or Settings
 - [x] Point clouds and threads: point cloud layers for results and viewers are made on the main thread
-      (`runtime.pointcloud_on_main`), run copies never index (`skipIndexGeneration`), and a graph started while
-      QGIS still indexes a LAS/LAZ waits and re-runs by itself (two indexings of one file crash QGIS)
+      (`runtime.pointcloud_on_main`) and never start QGIS's indexing (`skipIndexGeneration`; COPC opens with
+      the "copc" provider, `.vpc` with "vpc"). The Viewer turns a file without an index into COPC in the run
+      (`io_nodes.display_source`): removing a layer QGIS still indexes, or two indexings of one file, crash
+      QGIS. A graph started while QGIS still indexes a user's LAS/LAZ waits and re-runs by itself
 - [ ] Node packs: GDAL extras, CloudCompare (beyond the example)
 
 **Phase 4: remote sensing and isolation**
