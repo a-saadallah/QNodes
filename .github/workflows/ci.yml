@@ -72,16 +72,13 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
-          head -2 /etc/os-release
-          # pdal is in Ubuntu's "universe" section, which the QGIS images leave out
-          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
-            sed -i 's/^Components:.*/Components: main restricted universe/' /etc/apt/sources.list.d/ubuntu.sources
-          fi
-          if [ -f /etc/apt/sources.list ]; then
-            sed -i -E 's/^(deb .*) main( restricted)?$/\1 main restricted universe/' /etc/apt/sources.list
-          fi
-          grep -hs "^Components\|^deb \|^URIs\|^Suites" /etc/apt/sources.list.d/*.sources /etc/apt/sources.list || true
-          (apt-get update -qq && apt-get install -y -qq pdal && pdal --version) || true
+          # Ubuntu 24.04+ has no pdal package: take the pdal program from conda-forge
+          command -v curl >/dev/null && command -v bzip2 >/dev/null || (apt-get update -qq && apt-get install -y -qq curl bzip2)
+          cd /tmp
+          curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -q -p /opt/pdal -c conda-forge pdal
+          ln -sf /opt/pdal/bin/pdal /usr/local/bin/pdal
+          pdal --version
       - if: ${{ !cancelled() }}
         run: python3 tests_qgis/pdal_test.py
       - name: Get WhiteboxTools (for the pack test; the test skips without it)
