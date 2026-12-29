@@ -20,18 +20,15 @@ Nothing is written to disk until you export.
 
 ![QNodes editor](docs/images/editor.png)
 
-> **Status: early development (0.1).** The engine, sampling, Processing nodes, external
-> tool runner and node editor work. See the roadmap in [docs/DESIGN.md](docs/DESIGN.md).
+> **Status:** available in the official QGIS plugin repository. What changed in each version is in
+> [Releases](https://github.com/a-saadallah/QNodes/releases), and what comes next is in the roadmap in
+> [docs/DESIGN.md](docs/DESIGN.md). Found a problem? Please report it on the
+> [issue tracker](https://github.com/a-saadallah/QNodes/issues).
 
 ## Install
 
-The repository itself is the plugin folder (it started from a QGIS Plugin Builder
-template). Clone it into a folder named **`qnodes`**, then use one of these:
-
-**From your clone (best for development):** set the environment variable
-`QGIS_PLUGINPATH` to the folder that *contains* the clone, e.g. `D:\QGSNodes` for a
-clone at `D:\QGSNodes\qnodes`, and restart QGIS. Code changes then only need a plugin
-reload. QGIS treats every folder in that path as a plugin, so keep other folders out of it.
+**From QGIS (recommended):** *Plugins › Manage and Install Plugins › All*, search for
+**QNodes** and click *Install Plugin*. Then open *Plugins › QNodes › QNodes Editor*.
 
 **From a zip:**
 
@@ -41,6 +38,11 @@ reload. QGIS treats every folder in that path as a plugin, so keep other folders
 2. In QGIS: *Plugins › Manage and Install Plugins › Install from ZIP*.
 3. Open *Plugins › QNodes › QNodes Editor*.
 
+**From a clone (for development):** the repository itself is the plugin folder (it started
+from a QGIS Plugin Builder template). Clone it into a folder named **`qnodes`**, then set the environment variable
+`QGIS_PLUGINPATH` to the folder that *contains* the clone, e.g. `D:\QGSNodes` for a
+clone at `D:\QGSNodes\qnodes`, and restart QGIS. Code changes then only need a plugin
+reload. QGIS treats every folder in that path as a plugin, so keep other folders out of it.
 Alternatively, `python scripts/deploy.py` links the clone into your QGIS profile.
 
 ## Using the editor
