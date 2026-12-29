@@ -93,11 +93,13 @@ def pointcloud_on_main(
     QGIS indexes a LAS/LAZ file in the background after opening it (writing <name>.copc.laz).
     Removing the layer during that (a re-run, closing the graph) crashes QGIS, and so do two
     indexings of one file at once (a result and its Viewer copy). So no layer made here
-    indexes: an index that exists is used, COPC files open with the "copc" provider ("pdal"
-    would index them again), and the Viewer turns other files into COPC itself
-    (io_nodes.display_source)."""
+    indexes: an index that exists is used, COPC files open with the "copc" provider and
+    virtual point clouds with "vpc" ("pdal" would index them), and the Viewer turns other
+    files into COPC itself (io_nodes.display_source)."""
     if provider == "pdal" and path.lower().endswith(".copc.laz"):
         provider = "copc"
+    elif provider == "pdal" and path.lower().endswith(".vpc"):
+        provider = "vpc"
 
     def make() -> QgsPointCloudLayer:
         layer = open_pointcloud(path, name, provider)

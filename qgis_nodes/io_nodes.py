@@ -173,7 +173,8 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
         }
         # the region is in the layer's CRS already. Filter needs an expression (QGIS syntax:
         # QGIS translates it for PDAL)
-        box = f"X >= {r.xMinimum()} AND X <= {r.xMaximum()} AND Y >= {r.yMinimum()} AND Y <= {r.yMaximum()}"
+        x0, x1, y0, y1 = (f"{v:.10f}" for v in (r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
+        box = f"X >= {x0} AND X <= {x1} AND Y >= {y0} AND Y <= {y1}"  # fixed point: no 1e-05
         alg, params = "pdal:filter", {"FILTER_EXPRESSION": box}
     path = _pdal_sample(layer.source(), (stage,), ctx)
     if path is None:  # no pdal program: QGIS's own tool, on the main thread

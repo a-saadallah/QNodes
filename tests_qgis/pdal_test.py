@@ -315,6 +315,19 @@ for bad_expression in ("Z == 410", "Z > 1000"):  # == is not QGIS syntax; no poi
     run_and_wait(RunMode.FULL)
     assert "no point cloud was written" in (s.node_items[filt].error or ""), s.node_items[filt].error
 print("Processing point cloud result: COPC; nothing written is an error")
+
+# a virtual point cloud (.vpc) opens with QGIS's "vpc" provider: "pdal" indexes it in the background
+import processing
+
+vpc_path = str(TMP / "both.vpc")
+processing.run("pdal:virtualpointcloud", {"LAYERS": [str(las), str(las)], "OUTPUT": vpc_path})
+virtual = runtime.pointcloud_on_main(vpc_path, "both", "pdal")
+assert virtual.providerType() == "vpc" and virtual.isValid(), virtual.providerType()
+assert virtual.pointCount() == 2 * N_POINTS, virtual.pointCount()
+pump(2)
+assert not glob.glob(str(TMP / "both.*copc*")) and not glob.glob(vpc_path + "-*"), os.listdir(TMP)
+virtual = None
+print("virtual point cloud: vpc provider, not indexed")
 shown = None
 
 dock.shutdown()

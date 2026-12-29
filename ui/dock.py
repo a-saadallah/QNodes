@@ -64,8 +64,6 @@ _TITLE_EVENTS = {
 }
 STOP_HINT_MS = 4000  # after Stop: explain the wait when the running node takes longer than this
 GROUP_GRAPH_KEY = "qnodes/graph"  # custom property: which graph a preview group belongs to
-# custom properties of a preview layer (saved with the project): the graph and Viewer it shows
-PREVIEW_GRAPH_KEY, PREVIEW_NODE_KEY = "qnodes/preview_graph", "qnodes/preview_node"
 PROJECT_SCOPE = "qnodes"
 TRUST_KEY = "qnodes/trusted_graphs"  # fingerprints of graphs the user trusted (core/trust.py)
 FILE_FILTER = "QNodes graph (*.qgn)"
@@ -1529,8 +1527,6 @@ class QNodesDock(QDockWidget):
             layer.setName(
                 f"{node.label or 'Viewer'}{f' [{label}]' if label and label not in layer.name() else ''}"
             )
-            layer.setCustomProperty(PREVIEW_GRAPH_KEY, tab.id)
-            layer.setCustomProperty(PREVIEW_NODE_KEY, nid)
             project.addMapLayer(layer, False)
             group.insertLayer(index, layer).setItemVisibilityChecked(visible)
             if old is not None:
@@ -1612,6 +1608,10 @@ class QNodesDock(QDockWidget):
     def write_to_project(self, *_):
         project = QgsProject.instance()
         project.writeEntry(PROJECT_SCOPE, "graphs", json.dumps(self.workspace_data()))
+        # Which layer shows which Viewer, by layer id (kept by the project). Not a mark on the layer:
+        # QGIS's Duplicate Layer would copy it, and the next run would replace the user's copy.
+        shown = [[gid, nid, lid] for (gid, nid), lid in self.viewer_layers.items() if project.mapLayer(lid)]
+        project.writeEntry(PROJECT_SCOPE, "previews", json.dumps(shown))
         self.region.write(project, PROJECT_SCOPE)
         for tab in self.tabs:  # reopening the project does not ask about your own graphs
             if tab.trusted:
@@ -1656,7 +1656,7 @@ class QNodesDock(QDockWidget):
                     active_tab = len(self.tabs)
                 self._add_tab(e["name"], graph, gid=e["id"], activate=False, trusted=False)
             before = e["id"]
-        self._adopt_previews()
+        self._adopt_previews(project)
         if not self.tabs:
             self._add_tab(workspace.next_default_name([]), self.default_graph(), activate=False)
         self.active = None
@@ -1664,14 +1664,20 @@ class QNodesDock(QDockWidget):
         self.region.read(project, PROJECT_SCOPE)
         self._sync_region_ui()
 
-    def _adopt_previews(self) -> None:
+    def _adopt_previews(self, project: QgsProject) -> None:
         """Preview layers saved with the project belong to their Viewers again: the next run
         replaces each one (keeping its look and place) instead of adding a second layer."""
+        text, ok = project.readEntry(PROJECT_SCOPE, "previews", "")
+        try:
+            shown = json.loads(text) if ok and text else []
+        except ValueError:
+            shown = []
         ids = {t.id for t in self.tabs}
-        for layer in QgsProject.instance().mapLayers().values():
-            gid, nid = layer.customProperty(PREVIEW_GRAPH_KEY), layer.customProperty(PREVIEW_NODE_KEY)
-            if gid in ids and nid:
-                self.viewer_layers[(gid, nid)] = layer.id()
+        for item in shown if isinstance(shown, list) else []:
+            if isinstance(item, list) and len(item) == 3 and all(isinstance(v, str) for v in item):
+                gid, nid, lid = item
+                if gid in ids and project.mapLayer(lid) is not None:
+                    self.viewer_layers[(gid, nid)] = lid
         self._drop_stale_viewers()  # previews of Viewers that are gone
 
     def _reset_tabs(self) -> None:

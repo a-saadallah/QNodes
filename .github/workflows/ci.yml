@@ -71,7 +71,15 @@ jobs:
       - name: PDAL program (for the pipeline test; the test skips without it)
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: (apt-get update -qq && apt-get install -y -qq pdal) || true
+        run: |
+          head -2 /etc/os-release
+          # pdal is in Ubuntu's "universe" section, which the QGIS images leave out
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sed -i 's/^Components: main$/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources
+          elif [ -f /etc/apt/sources.list ]; then
+            sed -i 's/ main$/ main universe/' /etc/apt/sources.list
+          fi
+          (apt-get update -qq && apt-get install -y -qq pdal && pdal --version) || true
       - if: ${{ !cancelled() }}
         run: python3 tests_qgis/pdal_test.py
       - name: Get WhiteboxTools (for the pack test; the test skips without it)

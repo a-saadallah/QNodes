@@ -1458,7 +1458,7 @@ assert empty_group_name not in [c.name() for c in preview_top.children()], "an e
 print("deleting a graph keeps the user's layers ok")
 
 # --- the data behind a layer input changed (edit, filter): the next run uses it, not the cache ---
-from qnodes.ui.dock import PREVIEW_NODE_KEY, PROJECT_SCOPE
+from qnodes.ui.dock import PROJECT_SCOPE
 
 edits = QgsVectorLayer("Point?crs=EPSG:3857&field=r:double", "Edits", "memory")
 efs = []
@@ -1501,16 +1501,27 @@ assert edit_result()[0] == 2, ("a layer filter was not picked up", edit_result()
 edits.setSubsetString("")
 print("changed layer data re-runs ok")
 
-# --- reopening the project: saved preview layers belong to their Viewers again (no second copy) ---
+# --- reopening the project: saved preview layers belong to their Viewers again (no second copy);
+# a copy the user made of a preview (Layers panel > Duplicate Layer) is theirs and stays ---
+old_preview = QgsProject.instance().mapLayer(dock.viewer_layers[(etab.id, evid)])
+old_preview_id = old_preview.id()
+kept_copy = old_preview.clone()
+kept_copy.setName("My kept copy")
+QgsProject.instance().addMapLayer(kept_copy)
+kept_copy_id = kept_copy.id()
+layer_count = len(QgsProject.instance().mapLayers())
 dock.write_to_project()
 dock.read_from_project()
 pump()
+assert dock.viewer_layers[(etab.id, evid)] == old_preview_id, dock.viewer_layers.get((etab.id, evid))
 dock.activate(next(i for i, t in enumerate(dock.tabs) if t.id == etab.id))
 run_and_wait()
-mine_previews = [
-    lyr for lyr in QgsProject.instance().mapLayers().values() if lyr.customProperty(PREVIEW_NODE_KEY) == evid
+assert QgsProject.instance().mapLayer(old_preview_id) is None, "the old preview was not replaced"
+assert QgsProject.instance().mapLayer(kept_copy_id) is not None, "the user's copy of a preview was removed"
+assert len(QgsProject.instance().mapLayers()) == layer_count, [
+    lyr.name() for lyr in QgsProject.instance().mapLayers().values()
 ]
-assert len(mine_previews) == 1, [lyr.name() for lyr in mine_previews]
+QgsProject.instance().removeMapLayer(kept_copy_id)
 print("previews after reopening ok")
 
 # --- a graph this QNodes cannot read (newer QNodes, damaged) stays in the project when saved, in
