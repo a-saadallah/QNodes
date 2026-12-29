@@ -87,3 +87,36 @@ def test_unknown_types_kept_unless_strict(registry):
 def test_newer_format_rejected(registry):
     with pytest.raises(GraphError):
         Graph.from_dict({"format": "qnodes-graph", "version": 999}, registry)
+
+
+def test_damaged_and_newer_files_raise_graph_error(registry):
+    """Bad graph files give a GraphError (a ValueError), never a KeyError or TypeError from deep
+    inside, so the editor can show a clear message."""
+    import pytest
+
+    from qnodes.core.graph import GraphError
+
+    assert issubclass(GraphError, ValueError)
+    node = {"id": "a", "type": "test.source", "values": {}, "position": [0, 0]}
+    bad = {
+        "not a dict": [],
+        "no format": {"nodes": []},
+        "bad version": {"format": "qnodes-graph", "version": "x"},
+        "nodes not a list": {"format": "qnodes-graph", "version": 1, "nodes": "x"},
+        "node without id": {"format": "qnodes-graph", "version": 1, "nodes": [{"type": "test.source"}]},
+        "link junk": {"format": "qnodes-graph", "version": 1, "nodes": [node], "links": [{"from": "a"}]},
+        "frames junk": {"format": "qnodes-graph", "version": 1, "nodes": [], "frames": [7]},
+    }
+    for name, data in bad.items():
+        with pytest.raises(GraphError):
+            Graph.from_dict(data, registry)
+        assert name
+    with pytest.raises(GraphError, match="newer QNodes"):
+        Graph.from_dict({"format": "qnodes-graph", "version": 99, "nodes": []}, registry)
+
+
+def test_broken_position_falls_back_to_origin(registry):
+    for pos in ("x", None, [1], [1, "a"], 5):
+        node = {"id": "a", "type": "test.source", "values": {}, "position": pos}
+        data = {"format": "qnodes-graph", "version": 1, "nodes": [node], "links": []}
+        assert Graph.from_dict(data, registry).nodes["a"].position == (0.0, 0.0)

@@ -16,6 +16,8 @@ project itself from the worker thread:
 
 from __future__ import annotations
 
+import functools
+import os
 from typing import Any
 
 from qgis.core import (
@@ -25,11 +27,14 @@ from qgis.core import (
     QgsPointCloudLayer,
     QgsProcessingContext,
     QgsProject,
+    QgsProviderRegistry,
     QgsRasterLayer,
     QgsVectorLayer,
 )
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QThread
 
+from ..core.engine import SOURCE_STATE_KEY
 from ..core.registry import NodeContext
 from . import mainthread
 
@@ -83,7 +88,13 @@ def pointcloud_on_main(
     """A point cloud layer made and kept on the main thread.
 
     Point cloud layers start work of their own (indexing, loading the index); made in a
-    run's thread and moved, they crash QGIS later. Runs only read their file."""
+    run's thread and moved, they crash QGIS later. Runs only read their file.
+
+    COPC files open with the "copc" provider: "pdal" would index them again (writing
+    <name>.copc.copc.laz) in the background, and removing the layer while it does that, by
+    a re-run or closing the graph, crashes QGIS."""
+    if provider == "pdal" and path.lower().endswith(".copc.laz"):
+        provider = "copc"
 
     def make() -> QgsPointCloudLayer:
         layer = QgsPointCloudLayer(path, name, provider)
@@ -105,17 +116,86 @@ def still_indexing(layer: QgsMapLayer) -> bool:
     return int(getattr(state, "value", state)) == 1  # NotIndexed 0, Indexing 1, Indexed 2
 
 
+# ---- has a project layer's data changed since the last run? ------------------------------------
+# A layer input's cache key holds its layer's state (SOURCE_STATE_KEY): edits, filter and file.
+
+_VERSION_PROP = "qnodes_data_version"  # on the layer object: counts its data changes
+_TRACKED_PROP = "qnodes_tracked"
+
+
+def _bump(layer_id: str, *_args) -> None:
+    layer = QgsProject.instance().mapLayer(layer_id)
+    if layer is not None:
+        layer.setProperty(_VERSION_PROP, int(layer.property(_VERSION_PROP) or 0) + 1)
+
+
+def _track(layer: QgsMapLayer) -> None:
+    """Count the layer's data changes from now on: saved edits, a new filter, a new source."""
+    if layer.property(_TRACKED_PROP):
+        return
+    layer.setProperty(_TRACKED_PROP, True)
+    bump = functools.partial(_bump, layer.id())
+    names = ["dataChanged", "dataSourceChanged"]
+    if isinstance(layer, QgsVectorLayer):
+        names += ["subsetStringChanged", "afterCommitChanges", "afterRollBack", "layerModified"]
+    for name in names:
+        signal = getattr(layer, name, None)
+        if signal is not None:
+            signal.connect(bump)
+
+
+def _file_state(path: str) -> list:
+    """Modification time and size of a layer's file (and a GeoPackage's write-ahead log): other
+    programs can change the file too."""
+    out = []
+    for p in (path, path + "-wal") if path else ():
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        out.append([st.st_mtime_ns, st.st_size])
+    return out
+
+
+def _layer_path(layer: QgsMapLayer) -> str:
+    try:
+        parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
+    except Exception:  # noqa: BLE001 (a provider without decodeUri)
+        return ""
+    path = parts.get("path") if isinstance(parts, dict) else None
+    return path if isinstance(path, str) else ""
+
+
+def layer_state(layer: QgsMapLayer | None, ref: str = "") -> list | None:
+    """What a layer input's result depends on besides the node's settings (main thread)."""
+    if layer is None:
+        if ref and os.path.isfile(ref.split("|")[0]):  # a file dropped from the Browser
+            return ["file", _file_state(ref.split("|")[0])]
+        return ["missing", ref]
+    _track(layer)
+    subset = layer.subsetString() if isinstance(layer, QgsVectorLayer) else ""
+    return [
+        sip.unwrapinstance(layer),  # the same layer object (not one removed and added again)
+        int(layer.property(_VERSION_PROP) or 0),
+        subset,
+        _file_state(_layer_path(layer)),
+    ]
+
+
 def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
     """Call in the main thread right before starting a run.
     Only layers read by `node_ids` (default: every node) are copied."""
     project = QgsProject.instance()
     layers: dict[str, QgsMapLayer] = {}
     indexing: dict[str, str] = {}
+    states: dict[str, Any] = {}
     wanted = set(graph.nodes) if node_ids is None else set(node_ids)
     for nid, node in graph.nodes.items():
         if nid not in wanted or node.type_id not in INPUT_TYPES:
             continue
         ref = node.values.get("layer")
+        if isinstance(ref, str):
+            states[nid] = layer_state(project.mapLayer(ref), ref)
         if isinstance(ref, str) and ref not in layers:
             layer = project.mapLayer(ref)
             if still_indexing(layer):
@@ -132,6 +212,7 @@ def prepare_resources(graph, node_ids=None) -> dict[str, Any]:
     return {
         LAYER_KEY: layers,
         INDEXING_KEY: indexing,
+        SOURCE_STATE_KEY: states,
         TRANSFORM_KEY: project.transformContext(),
         ELLIPSOID_KEY: project.ellipsoid(),
         PROJECT_CRS_KEY: QgsCoordinateReferenceSystem(project.crs()),

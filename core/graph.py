@@ -16,8 +16,8 @@ FORMAT_NAME = "qnodes-graph"
 FORMAT_VERSION = 1
 
 
-class GraphError(Exception):
-    pass
+class GraphError(ValueError):
+    """A graph that cannot be built or read (a ValueError: callers treat it as bad input)."""
 
 
 @dataclass
@@ -54,12 +54,21 @@ class Node:
             type_id=d["type"],
             id=d["id"],
             values=dict(d.get("values", {})),
-            position=tuple(d.get("position", (0.0, 0.0))),  # type: ignore[arg-type]
+            position=_position(d.get("position")),
             policy=RunPolicy(d["policy"]) if d.get("policy") else None,
             label=d.get("label"),
             muted=bool(d.get("muted", False)),
             ui=dict(d.get("ui", {})),
         )
+
+
+def _position(value: Any) -> tuple[float, float]:
+    """A node's place on the canvas; (0, 0) when the file has none or a broken one."""
+    try:
+        x, y = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return (0.0, 0.0)
+    return (x, y)
 
 
 FRAME, COMMENT = "frame", "comment"
@@ -336,16 +345,29 @@ class Graph:
         """Load a graph. Unknown node types are kept (shown as 'missing'
         in the UI) unless `strict` is set, so graphs from other machines
         with different node packs still open."""
-        if data.get("format") != FORMAT_NAME:
+        if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
             raise GraphError("not a QNodes graph")
-        if int(data.get("version", 0)) > FORMAT_VERSION:
-            raise GraphError(f"graph format v{data['version']} is newer than this QNodes (v{FORMAT_VERSION})")
+        try:
+            version = int(data.get("version", 0))
+        except (TypeError, ValueError):
+            raise GraphError(f"not a QNodes graph (version {data.get('version')!r})") from None
+        if version > FORMAT_VERSION:
+            raise GraphError(
+                f"made with a newer QNodes (graph format v{version}, this QNodes reads up to "
+                f"v{FORMAT_VERSION}): update QNodes to open it"
+            )
         from .nodegroups import add_groups
 
         g = cls(registry)
-        g.meta = dict(data.get("meta", {}))
-        add_groups(g, data.get("groups") or {}, strict)
-        g._load(data.get("nodes", []), data.get("links", []), strict, data.get("frames"))
+        try:
+            g.meta = dict(data.get("meta") or {})
+            add_groups(g, data.get("groups") or {}, strict)
+            g._load(data.get("nodes") or [], data.get("links") or [], strict, data.get("frames"))
+        except GraphError:
+            raise
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            # A hand-edited or damaged file: say so, instead of failing somewhere in the editor.
+            raise GraphError(f"the graph file is damaged ({type(exc).__name__}: {exc})") from exc
         return g
 
     def missing_types(self) -> set[str]:

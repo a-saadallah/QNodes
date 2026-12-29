@@ -118,7 +118,7 @@ def make_host(io: QgisIOAdapter | None = None) -> pdalpipe.PdalHost:
         return io.to_file(value, _SOURCE, ctx)
 
     def open_pointcloud(path: str, ctx: NodeContext):
-        # On the main thread ("pdal" reads COPC as it is; see runtime.pointcloud_on_main)
+        # On the main thread; COPC results open with "copc" (see runtime.pointcloud_on_main)
         layer = runtime.pointcloud_on_main(path, os.path.basename(path).split(".", 1)[0], "pdal", ctx)
         if not layer.isValid():
             raise pdalpipe.PdalError(f"the PDAL result could not be opened: {path}")

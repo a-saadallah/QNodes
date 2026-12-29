@@ -406,6 +406,17 @@ def _write_raster(layer: QgsRasterLayer, path: str, ctx: NodeContext, fmt: Expor
     return path
 
 
+def _cannot_export(value: Any) -> str:
+    if isinstance(value, QgsPointCloudLayer):
+        return (
+            "Export writes vector and raster layers, not point clouds. To save a point cloud, link it to a "
+            "Viewer, then right-click its layer in the Layers panel › Export › Save As…"
+        )
+    if value is None:
+        return "nothing arrives at Layer: link a layer into the Export node"
+    return f"Export writes vector and raster layers; it got {type(value).__name__}"
+
+
 def _write(layer, path: str, ctx: NodeContext, fmt: ExportFormat | None = None, layer_name: str = "") -> str:
     options = dict(fmt.options) if fmt is not None else {}
     if isinstance(layer, QgsRasterLayer) and layer.providerType() == "gdal":
@@ -417,7 +428,7 @@ def _write(layer, path: str, ctx: NodeContext, fmt: ExportFormat | None = None, 
             options["LAYER_NAME"] = layer_name  # the name inside e.g. a GeoPackage
         result = _run("native:savefeatures", {"INPUT": layer, "OUTPUT": path, **options}, ctx)
     else:
-        raise TypeError(f"cannot export {type(layer).__name__}")
+        raise ValueError(_cannot_export(layer))
     out = result.get("OUTPUT") if isinstance(result, dict) else None
     return out if isinstance(out, str) and out else path
 
@@ -433,7 +444,7 @@ def _export(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("Export only runs with 'Run full', so preview data is never written to disk.")
     layer, path = inp["layer"], str(inp["path"] or "")
     if not isinstance(layer, (QgsRasterLayer, QgsVectorLayer)):
-        raise TypeError(f"cannot export {type(layer).__name__}")
+        raise ValueError(_cannot_export(layer))
     settings = inp.get("settings") if isinstance(inp.get("settings"), dict) else None
     if settings:  # made in QGIS's "Save … as" dialog: they decide the format
         export_settings.check_kind(settings, layer)

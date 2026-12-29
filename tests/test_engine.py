@@ -175,3 +175,20 @@ def test_nodes_that_make_data_are_sampled_in_previews(registry):
     assert r["num"].sampling_label == ""  # nothing sampled there
     full = Engine(registry).evaluate(g, mode=RunMode.FULL)
     assert len(full["make"].outputs["features"]) == 200 and seen == ["test.make"]
+
+
+def test_source_state_is_part_of_the_cache_key(registry, counter):
+    """A layer input reads data from outside the graph: when that data changes (edits, filter,
+    file), the host gives a new source state and the node runs again; unchanged, it is cached."""
+    from qnodes.core.engine import SOURCE_STATE_KEY
+
+    g, eng = build(registry), Engine(registry)
+
+    def run(state):
+        return eng.evaluate(g, mode=RunMode.FULL, resources={SOURCE_STATE_KEY: {"src": state}})
+
+    run(["layer", 1])
+    assert run(["layer", 1])["src"].status == Status.CACHED
+    r = run(["layer", 2])  # the layer's data changed
+    assert r["src"].status == Status.OK and r["total"].status == Status.OK
+    assert counter.calls["source"] == 2

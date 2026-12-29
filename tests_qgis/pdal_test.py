@@ -7,6 +7,7 @@ Needs the pdal program (it comes with QGIS on Windows and macOS; on Linux the pd
 Without it the test is skipped."""
 
 import gc
+import glob
 import importlib.util
 import json
 import os
@@ -169,6 +170,11 @@ print(f"DTM {dtm_layer.width()} x {dtm_layer.height()}, {min(values):.2f} … {m
 pc_layer = result("pc")
 assert pc_layer.isValid(), pc_layer.error().summary()
 assert pc_layer.source().endswith(".copc.laz" if pdal_nodes.has_stage(PDAL, "writers.copc") else ".laz")
+if pc_layer.source().endswith(".copc.laz"):
+    # read as it is: the "pdal" provider would index the COPC file again in the background, and
+    # removing the layer during that (re-run, closing the graph) crashed QGIS
+    assert pc_layer.providerType() == "copc", pc_layer.providerType()
+    assert not glob.glob(pc_layer.source()[: -len(".laz")] + ".copc.laz")
 count = pc_layer.pointCount()
 assert N_POINTS - 10 <= count < N_POINTS, count  # the 5 noise points are gone
 print("points after Remove outliers:", count, "of", N_POINTS)

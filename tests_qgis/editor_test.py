@@ -1457,6 +1457,92 @@ preview_top = QgsProject.instance().layerTreeRoot().findGroup("QNodes Preview")
 assert empty_group_name not in [c.name() for c in preview_top.children()], "an empty preview group stays"
 print("deleting a graph keeps the user's layers ok")
 
+# --- the data behind a layer input changed (edit, filter): the next run uses it, not the cache ---
+from qnodes.ui.dock import PREVIEW_NODE_KEY, PROJECT_SCOPE
+
+edits = QgsVectorLayer("Point?crs=EPSG:3857&field=r:double", "Edits", "memory")
+efs = []
+for i in range(3):
+    f = QgsFeature(edits.fields())
+    f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(i * 100, 0)))
+    f["r"] = 1.0
+    efs.append(f)
+edits.dataProvider().addFeatures(efs)
+QgsProject.instance().addMapLayer(edits)
+etab = dock.new_graph()
+es = etab.scene
+evid = next(n.id for n in es.graph.nodes.values() if n.type_id == "qnodes.viewer")
+esrc = es.add_node(
+    "qnodes.vector_input", QPointF(0, 0), {"layer": edits.id(), "ignore_sampling": True}
+).node.id
+eatt = es.add_node("qnodes.field_attribute", QPointF(0, 200), {"name": "r"}).node.id
+ebuf = es.add_node("native:buffer", QPointF(300, 0)).node.id
+es.graph.connect(esrc, "layer", ebuf, "INPUT")
+es.graph.connect(eatt, "field", ebuf, "DISTANCE")
+es.graph.connect(ebuf, "OUTPUT", evid, "layer")
+es._rebuild()
+
+
+def edit_result():
+    shown = QgsProject.instance().mapLayer(dock.viewer_layers[(etab.id, evid)])
+    return shown.featureCount(), max(f.geometry().area() for f in shown.getFeatures())
+
+
+run_and_wait()
+n1, a1 = edit_result()
+edits.startEditing()
+edits.changeAttributeValue(next(edits.getFeatures()).id(), edits.fields().indexOf("r"), 5.0)
+edits.commitChanges()
+run_and_wait()
+assert edit_result()[1] > 20 * a1, ("an edited attribute was not picked up", a1, edit_result())
+edits.setSubsetString('"r" < 2')
+run_and_wait()
+assert edit_result()[0] == 2, ("a layer filter was not picked up", edit_result())
+edits.setSubsetString("")
+print("changed layer data re-runs ok")
+
+# --- reopening the project: saved preview layers belong to their Viewers again (no second copy) ---
+dock.write_to_project()
+dock.read_from_project()
+pump()
+dock.activate(next(i for i, t in enumerate(dock.tabs) if t.id == etab.id))
+run_and_wait()
+mine_previews = [
+    lyr for lyr in QgsProject.instance().mapLayers().values() if lyr.customProperty(PREVIEW_NODE_KEY) == evid
+]
+assert len(mine_previews) == 1, [lyr.name() for lyr in mine_previews]
+print("previews after reopening ok")
+
+# --- a graph this QNodes cannot read (newer QNodes, damaged) stays in the project when saved ---
+dock.write_to_project()
+saved = json.loads(QgsProject.instance().readEntry(PROJECT_SCOPE, "graphs", "")[0])
+newer = {"format": "qnodes-graph", "version": 99, "nodes": [], "links": [], "new_stuff": [1, 2]}
+saved["graphs"].append({"id": "newer1", "name": "From a newer QNodes", "graph": newer})
+saved["graphs"].append({"id": "broken1", "name": "Broken", "graph": {"format": "qnodes-graph", "nodes": "x"}})
+QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(saved))
+names_before = [g["name"] for g in saved["graphs"]]
+dock.read_from_project()
+pump()
+assert "From a newer QNodes" not in [t.name for t in dock.tabs] and len(dock.tabs) == len(names_before) - 2
+dock.write_to_project()
+again = json.loads(QgsProject.instance().readEntry(PROJECT_SCOPE, "graphs", "")[0])["graphs"]
+assert sorted(g["name"] for g in again) == sorted(names_before), [g["name"] for g in again]
+assert next(g["graph"] for g in again if g["name"] == "From a newer QNodes") == newer
+for gname in ("From a newer QNodes", "Broken"):  # tidy up for what follows
+    saved["graphs"] = [g for g in saved["graphs"] if g["name"] != gname]
+QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(saved))
+dock.read_from_project()
+pump()
+print("unreadable graphs kept ok")
+
+# --- Export says what to do with a point cloud, instead of a bare TypeError ---
+from qgis.core import QgsPointCloudLayer
+
+from qnodes.qgis_nodes import io_nodes
+
+assert "Save As" in io_nodes._cannot_export(QgsPointCloudLayer())
+print("point cloud export message ok")
+
 dock.shutdown()
 QgsProject.instance().clear()
 

@@ -27,6 +27,9 @@ from .sockets import SocketType
 
 # Outputs a preview sample can be taken of.
 LAYER_SOCKETS = {SocketType.VECTOR, SocketType.RASTER, SocketType.POINTCLOUD}
+# resources[SOURCE_STATE_KEY][node_id]: the state of the data a node reads from outside the graph
+# (a layer's edits, filter and file). Part of the node's cache key, so changed data runs again.
+SOURCE_STATE_KEY = "source_state"
 
 
 class RunMode(str, Enum):
@@ -228,17 +231,17 @@ class Engine:
                 sampled.add(node_id)
             label = sampling.label() if node_id in sampled else ""
 
-            key = hashlib.sha256(
-                _stable(
-                    {
-                        "type": node_type.id,
-                        "v": node_type.version,
-                        "muted": node.muted,
-                        "inputs": hash_inputs,
-                        "sampling": sampling_key,
-                    }
-                ).encode()
-            ).hexdigest()
+            key_parts = {
+                "type": node_type.id,
+                "v": node_type.version,
+                "muted": node.muted,
+                "inputs": hash_inputs,
+                "sampling": sampling_key,
+            }
+            source_state = resources.get(SOURCE_STATE_KEY, {}).get(node_id)
+            if source_state is not None:
+                key_parts["source"] = source_state
+            key = hashlib.sha256(_stable(key_parts).encode()).hexdigest()
             hashes[node_id] = key
 
             cached = self.cache.get(key) if node_type.cache else None
