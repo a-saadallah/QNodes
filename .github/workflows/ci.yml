@@ -81,6 +81,8 @@ jobs:
           pdal --version
       - if: ${{ !cancelled() }}
         run: python3 tests_qgis/pdal_test.py
+      - if: ${{ !cancelled() }}
+        run: python3 tests_qgis/copc_test.py
       - name: Get WhiteboxTools (for the pack test; the test skips without it)
         if: ${{ !cancelled() }}
         continue-on-error: true

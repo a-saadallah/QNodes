@@ -40,6 +40,13 @@ except ManifestError as exc:
     app.exitQgis()
     sys.exit(0)
 print("pdal:", PDAL)
+from qgis.core import QgsProviderRegistry
+
+if "pdal" not in QgsProviderRegistry.instance().providerList():
+    # e.g. the QGIS Docker images: no LAS/LAZ files, no PDAL tools (tests_qgis/copc_test.py runs there)
+    print("SKIPPED: this QGIS has no PDAL point cloud provider (it cannot open LAS files)")
+    app.exitQgis()
+    sys.exit(0)
 
 sys.path.append(os.path.join(QgsApplication.pkgDataPath(), "python", "plugins"))
 from processing.core.Processing import Processing
