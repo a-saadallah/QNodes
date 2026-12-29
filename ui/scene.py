@@ -267,7 +267,7 @@ class GraphScene(QGraphicsScene):
             item = self.node_items.get(nid)
             if item is None:
                 continue
-            linked = {l.to_socket for l in self.graph.incoming(nid)}
+            linked = {lnk.to_socket for lnk in self.graph.incoming(nid)}
             if linked != item.linked_inputs or node_ids is None:
                 item.linked_inputs = linked
                 item.relayout()
@@ -854,7 +854,9 @@ class GraphScene(QGraphicsScene):
         data["frames"] = [b.frame.to_dict() for b in boxes or []]
         data["nodes"] = [n for n in data["nodes"] if n["id"] in ids]
         data["links"] = [
-            l for l in data["links"] if l["from"].split(".")[0] in ids and l["to"].split(".")[0] in ids
+            lnk
+            for lnk in data["links"]
+            if lnk["from"].split(".")[0] in ids and lnk["to"].split(".")[0] in ids
         ]
         used = nodegroups.groups_used(self.root.groups, [n["type"] for n in data["nodes"]])
         if used:
@@ -890,8 +892,8 @@ class GraphScene(QGraphicsScene):
                 )
                 node.muted, node.label, node.ui = bool(n.get("muted")), n.get("label"), dict(n.get("ui", {}))
                 new_ids.append(node.id)
-            for l in data.get("links", []):
-                link = Link.from_dict(l)
+            for lnk in data.get("links", []):
+                link = Link.from_dict(lnk)
                 if link.from_node in remap and link.to_node in remap:
                     try:
                         self.graph.connect(
@@ -1051,7 +1053,7 @@ class GraphScene(QGraphicsScene):
         def do():
             for link in hits:
                 self.graph.remove_link(link)
-            self._refresh_linked_inputs({l.to_node for l in hits})
+            self._refresh_linked_inputs({lnk.to_node for lnk in hits})
 
         self._edit("Cut links", do)
 
@@ -1213,9 +1215,9 @@ class GraphScene(QGraphicsScene):
         idx = self._viewer_cycle.get(item.node.id, -1) + 1
         current = next(
             (
-                l
-                for l in self.graph.links
-                if self.graph.nodes[l.to_node].type_id == VIEWER_TYPE_ID and l.from_node == item.node.id
+                lnk
+                for lnk in self.graph.links
+                if self.graph.nodes[lnk.to_node].type_id == VIEWER_TYPE_ID and lnk.from_node == item.node.id
             ),
             None,
         )

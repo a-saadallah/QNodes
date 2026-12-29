@@ -716,7 +716,7 @@ pump()
 s2.clearSelection()
 buf2.setSelected(True)
 drop_on_link(buf2)
-links = sorted((l.from_node, l.from_socket, l.to_node, l.to_socket) for l in s2.graph.links)
+links = sorted((lnk.from_node, lnk.from_socket, lnk.to_node, lnk.to_socket) for lnk in s2.graph.links)
 bid, sid, vid = buf2.node.id, src.node.id, out_node.node.id
 print("inserted:", links)
 assert links == sorted([(sid, "layer", bid, "INPUT"), (bid, "OUTPUT", vid, "layer")]), links
@@ -724,7 +724,7 @@ assert s2.undo_stack.undoText() == "Insert node"
 assert not any(li.insert_hint for li in s2.link_items.values()), "the highlight goes away"
 s2.undo_stack.undo()
 pump()
-assert [(l.from_node, l.to_node) for l in s2.graph.links] == [(sid, vid)], "one undo restores the link"
+assert [(lnk.from_node, lnk.to_node) for lnk in s2.graph.links] == [(sid, vid)], "one undo restores the link"
 s2.undo_stack.redo()
 pump()
 assert len(s2.graph.links) == 2
@@ -1306,15 +1306,15 @@ rsc.graph.connect(bufr.node.id, "OUTPUT", viewr.node.id, "layer")
 rsc._rebuild()
 view.frame()
 pump()
-link = next(l for l in rsc.graph.links if l.to_node == bufr.node.id)
+link = next(lnk for lnk in rsc.graph.links if lnk.to_node == bufr.node.id)
 li = rsc.link_items[link]
 mid = li.path().pointAtPercent(0.5)
 rr = rsc.add_reroute(link, mid)
 assert isinstance(rr, RerouteItem) and rr.passes is not None and rr.passes.type.value == "vector"
-ids = {(l.from_node, l.to_node) for l in rsc.graph.links}
+ids = {(lnk.from_node, lnk.to_node) for lnk in rsc.graph.links}
 assert (src.node.id, rr.node.id) in ids and (rr.node.id, bufr.node.id) in ids
 flat = flatten(rsc.root).graph
-assert (src.node.id, bufr.node.id) in {(l.from_node, l.to_node) for l in flat.links}
+assert (src.node.id, bufr.node.id) in {(lnk.from_node, lnk.to_node) for lnk in flat.links}
 # field pickers see the layer through the reroute
 assert [lay.name() for lay in rsc.upstream_layers(bufr.node.id, "INPUT")], "picker through reroute"
 # only fitting links: a number output cannot go into a reroute that carries layers into Buffer
@@ -1338,7 +1338,7 @@ assert rsc.node_items[bufr.node.id].status in ("ok", "cached"), rsc.node_items[b
 assert rsc.node_items[viewr.node.id].status in ("ok", "cached")
 
 # Shift + right-drag across the link after Buffer: one more reroute
-link2 = next(l for l in rsc.graph.links if l.to_node == viewr.node.id)
+link2 = next(lnk for lnk in rsc.graph.links if lnk.to_node == viewr.node.id)
 m2 = rsc.link_items[link2].path().pointAtPercent(0.5)
 R = Qt.MouseButton.RightButton
 S = Qt.KeyboardModifier.ShiftModifier
@@ -1366,7 +1366,7 @@ for n in reroutes:
     rsc.node_items[n.id].setSelected(True)
 rsc.delete_selected()
 assert not [n for n in rsc.graph.nodes.values() if n.type_id == REROUTE]
-assert {(l.from_node, l.to_node) for l in rsc.graph.links} == {
+assert {(lnk.from_node, lnk.to_node) for lnk in rsc.graph.links} == {
     (src.node.id, bufr.node.id),
     (bufr.node.id, viewr.node.id),
 }
@@ -1409,6 +1409,33 @@ assert dock.preview_btn.toolButtonStyle() == style.ToolButtonTextBesideIcon
 dock.resize(1500, 820)
 pump(20)
 print("narrow toolbar ok")
+
+# a layer dragged in from the Layers panel is taken as a copy: the panel drags with "move",
+# and a drop that answers "move" makes it delete the layer from the tree and the project
+from qgis.core import QgsLayerTreeModel
+from qgis.PyQt.QtGui import QDropEvent
+
+tree_model = QgsLayerTreeModel(QgsProject.instance().layerTreeRoot())
+tree_index = tree_model.node2index(QgsProject.instance().layerTreeRoot().findLayer(pts.id()))
+centre = QPointF(view.viewport().rect().center())
+move, copy = Qt.DropAction.MoveAction, Qt.DropAction.CopyAction
+for offered, answer in ((copy | move, copy), (move, Qt.DropAction.IgnoreAction)):
+    before = set(view.gscene.graph.nodes)
+    drop = QDropEvent(
+        centre,
+        offered,
+        tree_model.mimeData([tree_index]),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    if offered == move:
+        assert drop.proposedAction() == move  # what the old code answered
+    view.dropEvent(drop)
+    assert drop.isAccepted() and drop.dropAction() == answer, (offered, drop.dropAction())
+    added = [view.gscene.graph.nodes[n] for n in set(view.gscene.graph.nodes) - before]
+    assert [n.values.get("layer") for n in added] == [pts.id()], [n.values for n in added]
+assert QgsProject.instance().mapLayer(pts.id()) is not None
+print("layer drop is a copy ok")
 
 dock.shutdown()
 QgsProject.instance().clear()

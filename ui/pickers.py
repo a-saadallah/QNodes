@@ -365,7 +365,7 @@ def pick_extent(scene: GraphScene, item: NodeItem, sdef: SocketDef, screen_pos) 
         use_canvas = menu.addAction("Use map canvas extent")
         draw = menu.addAction("Draw on map canvas…")
     layers_menu = menu.addMenu("Use layer extent")
-    for layer in sorted(QgsProject.instance().mapLayers().values(), key=lambda l: l.name().lower()):
+    for layer in sorted(QgsProject.instance().mapLayers().values(), key=lambda lyr: lyr.name().lower()):
         act = layers_menu.addAction(layer.name())
         act.setData(layer.id())
     layers_menu.setEnabled(not layers_menu.isEmpty())

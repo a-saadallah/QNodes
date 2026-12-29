@@ -31,7 +31,11 @@ def test_reroutes_pass_through_and_never_run(registry, counter):
     g = routed(registry)
     flat, results = run(g, registry)
     assert REROUTE not in {n.type_id for n in flat.graph.nodes.values()}
-    assert {(l.from_node, l.to_node) for l in flat.graph.links} == {("src", "a"), ("src", "b"), ("a", "t")}
+    assert {(lnk.from_node, lnk.to_node) for lnk in flat.graph.links} == {
+        ("src", "a"),
+        ("src", "b"),
+        ("a", "t"),
+    }
     assert results["t"].outputs == {"value": 12} and results["b"].outputs == {"features": [0, 3, 6, 9]}
     assert flat.source("r2", "output") == ("src", "features")
     assert counter.calls["source"] == 1

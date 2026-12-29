@@ -105,7 +105,7 @@ def test_new_output_socket_and_unused_sockets(registry):
     g.connect(node.id, group.outputs[1].name, "t", "features")
     _, res = run(g, registry)
     assert res["t"].outputs["value"] == sum(x * 3 for x in range(4))
-    inner.links = [l for l in inner.links if l.to_socket != group.outputs[1].name]
+    inner.links = [lnk for lnk in inner.links if lnk.to_socket != group.outputs[1].name]
     gone = remove_unused_sockets(inner)
     assert len(gone) == 1 and len(group.outputs) == 1
     assert not g.links_into("t", "features")  # the outside link to the removed socket went too

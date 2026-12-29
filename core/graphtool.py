@@ -86,7 +86,7 @@ def plan(graph: Graph) -> Plan:
             node_type = graph.registry.get(node.type_id)
         except KeyError:
             continue
-        linked = {l.to_socket for l in graph.incoming(nid)}
+        linked = {lnk.to_socket for lnk in graph.incoming(nid)}
         for s in node_type.inputs:
             if s.name in linked or s.multi or (s.type not in VALUE_TYPES and not s.meta.get("choices")):
                 continue
@@ -122,18 +122,20 @@ def _rename(graph: Graph, group: Group, group_node: str, kind: str, old: str, la
             return dataclasses.replace(link, to_socket=new)
         return link
 
-    inner.links = [fix(l) for l in inner.links]
+    inner.links = [fix(lnk) for lnk in inner.links]
     if kind == "inputs":  # the outside links of the group node
         graph.links = [
-            dataclasses.replace(l, to_socket=new) if l.to_node == group_node and l.to_socket == old else l
-            for l in graph.links
+            dataclasses.replace(lnk, to_socket=new)
+            if lnk.to_node == group_node and lnk.to_socket == old
+            else lnk
+            for lnk in graph.links
         ]
     else:
         graph.links = [
-            dataclasses.replace(l, from_socket=new)
-            if l.from_node == group_node and l.from_socket == old
-            else l
-            for l in graph.links
+            dataclasses.replace(lnk, from_socket=new)
+            if lnk.from_node == group_node and lnk.from_socket == old
+            else lnk
+            for lnk in graph.links
         ]
     return new
 
@@ -162,14 +164,15 @@ def graph_to_group(
     group_node = make_group(copy, picked, name=name.strip() or "Tool")
     group = copy.groups[group_id_of(group_node.type_id)]
 
-    for link in [l for l in copy.links if l.to_node == group_node.id]:
+    for link in [lnk for lnk in copy.links if lnk.to_node == group_node.id]:
         src = copy.nodes[link.from_node]
         if src.type_id in INPUT_TYPES and any(s.name == link.to_socket for s in group.inputs):
             label = names.get(src.id) or node_label(copy, src.id)
             _rename(copy, group, group_node.id, "inputs", link.to_socket, label)
     done: set[str] = set()
     for link in sorted(
-        (l for l in copy.links if l.from_node == group_node.id), key=lambda l: p.results.index(l.to_node)
+        (lnk for lnk in copy.links if lnk.from_node == group_node.id),
+        key=lambda lnk: p.results.index(lnk.to_node),
     ):
         if link.from_socket in done or link.to_node not in p.results:
             continue

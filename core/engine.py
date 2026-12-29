@@ -173,8 +173,8 @@ class Engine:
 
             # Gather inputs and the hash parts.
             incoming: dict[str, list] = {}
-            for l in graph.incoming(node_id):
-                incoming.setdefault(l.to_socket, []).append(l)
+            for lnk in graph.incoming(node_id):
+                incoming.setdefault(lnk.to_socket, []).append(lnk)
             inputs: dict[str, Any] = {}
             hash_inputs: dict[str, Any] = {}
             blocked_by_upstream = False
@@ -224,7 +224,7 @@ class Engine:
                     and any(o.type in LAYER_SOCKETS for o in node_type.outputs)
                 )
             )
-            if samples_here or any(l.from_node in sampled for l in graph.incoming(node_id)):
+            if samples_here or any(lnk.from_node in sampled for lnk in graph.incoming(node_id)):
                 sampled.add(node_id)
             label = sampling.label() if node_id in sampled else ""
 

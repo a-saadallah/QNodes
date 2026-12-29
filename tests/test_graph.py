@@ -47,7 +47,7 @@ def test_input_accepts_one_link(registry):
     g, *_ = chain(registry)
     g.add_node("test.source", id="src2")
     g.connect("src2", "features", "scale", "features")
-    assert [l.from_node for l in g.incoming("scale")] == ["src2"]
+    assert [lnk.from_node for lnk in g.incoming("scale")] == ["src2"]
 
 
 def test_topological_order_and_targets(registry):

@@ -360,7 +360,7 @@ check(scene.node_items[ex.id].status is None, "the picker's run does not run the
 dock.run(RunMode.PREVIEW, [rf.id])  # "Run node" on the refactor node
 wait_for_dock()
 ups = scene.upstream_layers(ex.id, "INPUT")
-check(ups and ups[0].fields().names() == ["height", "name", "z"], [l.fields().names() for l in ups])
+check(ups and ups[0].fields().names() == ["height", "name", "z"], [lyr.fields().names() for lyr in ups])
 check(ups[0].featureCount() > 0, "sample features for expression previews")
 check(scene.upstream_layers(calc.id, "INPUT")[0] is pts, "input node gives its project layer")
 layer = pickers._parent_layer(

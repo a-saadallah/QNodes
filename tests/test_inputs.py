@@ -70,7 +70,7 @@ def test_single_input_replaces_link(reg):
     s = g.add_node("test.scale")
     g.connect(a.id, "features", s.id, "features")
     g.connect(b.id, "features", s.id, "features")
-    assert [l.from_node for l in g.links_into(s.id, "features")] == [b.id]
+    assert [lnk.from_node for lnk in g.links_into(s.id, "features")] == [b.id]
 
 
 def test_layer_connects_to_extent_and_crs_and_accepts_meta():

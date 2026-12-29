@@ -15,7 +15,6 @@ extend-exclude = ["nodepacks", "help"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
-ignore = ["E741"]
 
 [tool.ruff.lint.per-file-ignores]
 # QGIS test scripts: QGIS must be initialised before most imports; compact script style.

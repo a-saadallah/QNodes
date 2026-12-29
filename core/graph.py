@@ -164,7 +164,7 @@ class Graph:
 
     def remove_node(self, node_id: str) -> None:
         self.nodes.pop(node_id, None)
-        self.links = [l for l in self.links if node_id not in (l.from_node, l.to_node)]
+        self.links = [lnk for lnk in self.links if node_id not in (lnk.from_node, lnk.to_node)]
 
     def connect(self, from_node: str, from_socket: str, to_node: str, to_socket: str) -> Link:
         from .nodegroups import GROUP_INPUT, GROUP_OUTPUT, NEW_SOCKET
@@ -197,20 +197,24 @@ class Graph:
                 self.links.append(link)
             return link
         # A normal input accepts one link: replace any existing one.
-        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
+        self.links = [
+            lnk for lnk in self.links if not (lnk.to_node == to_node and lnk.to_socket == to_socket)
+        ]
         self.links.append(link)
         return link
 
     def disconnect(self, to_node: str, to_socket: str) -> None:
         """Remove every link into this input."""
-        self.links = [l for l in self.links if not (l.to_node == to_node and l.to_socket == to_socket)]
+        self.links = [
+            lnk for lnk in self.links if not (lnk.to_node == to_node and lnk.to_socket == to_socket)
+        ]
 
     def remove_link(self, link: Link) -> None:
-        self.links = [l for l in self.links if l != link]
+        self.links = [lnk for lnk in self.links if lnk != link]
 
     def links_into(self, node_id: str, socket: str) -> list[Link]:
         """Links into one input, in order (several for a multi-input)."""
-        return [l for l in self.links if l.to_node == node_id and l.to_socket == socket]
+        return [lnk for lnk in self.links if lnk.to_node == node_id and lnk.to_socket == socket]
 
     def set_value(self, node_id: str, socket: str, value: Any) -> None:
         node = self._node(node_id)
@@ -226,30 +230,30 @@ class Graph:
             raise GraphError(f"no node '{node_id}'") from None
 
     def incoming(self, node_id: str) -> list[Link]:
-        return [l for l in self.links if l.to_node == node_id]
+        return [lnk for lnk in self.links if lnk.to_node == node_id]
 
     def outgoing(self, node_id: str) -> list[Link]:
-        return [l for l in self.links if l.from_node == node_id]
+        return [lnk for lnk in self.links if lnk.from_node == node_id]
 
     def upstream(self, node_id: str) -> set[str]:
         """All nodes `node_id` depends on (not including itself)."""
         seen: set[str] = set()
-        stack = [l.from_node for l in self.incoming(node_id)]
+        stack = [lnk.from_node for lnk in self.incoming(node_id)]
         while stack:
             n = stack.pop()
             if n not in seen:
                 seen.add(n)
-                stack.extend(l.from_node for l in self.incoming(n))
+                stack.extend(lnk.from_node for lnk in self.incoming(n))
         return seen
 
     def downstream(self, node_id: str) -> set[str]:
         seen: set[str] = set()
-        stack = [l.to_node for l in self.outgoing(node_id)]
+        stack = [lnk.to_node for lnk in self.outgoing(node_id)]
         while stack:
             n = stack.pop()
             if n not in seen:
                 seen.add(n)
-                stack.extend(l.to_node for l in self.outgoing(n))
+                stack.extend(lnk.to_node for lnk in self.outgoing(n))
         return seen
 
     def topological_order(self, targets: list[str] | None = None) -> list[str]:
@@ -266,8 +270,8 @@ class Graph:
             if state.get(n) == 1:
                 raise GraphError("graph contains a cycle")
             state[n] = 1
-            for l in self.incoming(n):
-                visit(l.from_node)
+            for lnk in self.incoming(n):
+                visit(lnk.from_node)
             state[n] = 2
             order.append(n)
 
@@ -290,7 +294,7 @@ class Graph:
     def signature(self, node_id: str) -> Any:
         """Everything about a node that can change its result (not position or UI state)."""
         node = self._node(node_id)
-        incoming = sorted((l.to_socket, l.from_node, l.from_socket) for l in self.incoming(node_id))
+        incoming = sorted((lnk.to_socket, lnk.from_node, lnk.from_socket) for lnk in self.incoming(node_id))
         return (node.type_id, node.values, node.muted, node.policy, incoming)
 
     def effective_policy(self, node_id: str) -> RunPolicy:
@@ -305,7 +309,7 @@ class Graph:
             "version": FORMAT_VERSION,
             "meta": self.meta,
             "nodes": [n.to_dict() for n in self.nodes.values()],
-            "links": [l.to_dict() for l in self.links],
+            "links": [lnk.to_dict() for lnk in self.links],
         }
         if self.frames:
             data["frames"] = [f.to_dict() for f in self.frames.values()]

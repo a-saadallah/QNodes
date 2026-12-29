@@ -473,7 +473,7 @@ def ungroup(graph, node_id: str) -> list[str]:
         remap[n.id] = new.id
         graph.nodes[new.id] = new
 
-    feeds = {l.to_socket: l for l in graph.links if l.to_node == node_id}
+    feeds = {lnk.to_socket: lnk for lnk in graph.links if lnk.to_node == node_id}
     for link in inner.links:
         if link.from_node in remap and link.to_node in remap:
             graph.links.append(
@@ -487,8 +487,8 @@ def ungroup(graph, node_id: str) -> list[str]:
                 )
             elif link.from_socket in node.values:
                 graph.nodes[remap[link.to_node]].values[link.to_socket] = node.values[link.from_socket]
-    sources = {l.to_socket: l for l in inner.links if l.to_node in io_ids}
-    for link in [l for l in graph.links if l.from_node == node_id]:
+    sources = {lnk.to_socket: lnk for lnk in inner.links if lnk.to_node in io_ids}
+    for link in [lnk for lnk in graph.links if lnk.from_node == node_id]:
         src = sources.get(link.from_socket)
         if src is None:
             continue
@@ -515,8 +515,8 @@ def remove_unused_sockets(graph) -> list[str]:
     if group is None:
         return []
     io = {n.id: n.type_id for n in graph.nodes.values() if n.type_id in IO_TYPES}
-    used_in = {l.from_socket for l in graph.links if io.get(l.from_node) == GROUP_INPUT}
-    used_out = {l.to_socket for l in graph.links if io.get(l.to_node) == GROUP_OUTPUT}
+    used_in = {lnk.from_socket for lnk in graph.links if io.get(lnk.from_node) == GROUP_INPUT}
+    used_out = {lnk.to_socket for lnk in graph.links if io.get(lnk.to_node) == GROUP_OUTPUT}
     gone = [s.name for s in group.inputs if s.name not in used_in]
     gone += [s.name for s in group.outputs if s.name not in used_out]
     group.inputs[:] = [s for s in group.inputs if s.name in used_in]
@@ -528,10 +528,10 @@ def remove_unused_sockets(graph) -> list[str]:
     for g in [root, *(x.graph for x in root.groups.values())]:
         users = {n.id for n in g.nodes.values() if n.type_id == group.type_id}
         g.links = [
-            l
-            for l in g.links
-            if not (l.to_node in users and l.to_socket not in keep_in)
-            and not (l.from_node in users and l.from_socket not in keep_out)
+            lnk
+            for lnk in g.links
+            if not (lnk.to_node in users and lnk.to_socket not in keep_in)
+            and not (lnk.from_node in users and lnk.from_socket not in keep_out)
         ]
     return gone
 

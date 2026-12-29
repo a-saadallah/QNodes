@@ -505,15 +505,24 @@ class GraphView(QGraphicsView):
                 out.append((uri.layerType, ref))
         return out
 
+    @staticmethod
+    def _accept_copy(event) -> None:
+        """Take a layer as a copy, never as a move: the Layers panel drags with "move" by
+        default, and after a move it deletes the layer from the tree (and the project).
+        A drag that offers no copy is answered with "ignore", so the source keeps the layer."""
+        copy = Qt.DropAction.CopyAction
+        event.setDropAction(copy if event.possibleActions() & copy else Qt.DropAction.IgnoreAction)
+        event.accept()
+
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if self._decode_layers(event.mimeData()):
-            event.acceptProposedAction()
+            self._accept_copy(event)
         else:
             super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
         if self._decode_layers(event.mimeData()):
-            event.acceptProposedAction()
+            self._accept_copy(event)
         else:
             super().dragMoveEvent(event)
 
@@ -525,4 +534,4 @@ class GraphView(QGraphicsView):
         pos = self.mapToScene(self._event_pos(event))
         for i, (layer_type, ref) in enumerate(layers):
             self.gscene.add_layer_input(layer_type, ref, QPointF(pos.x(), pos.y() + i * 110))
-        event.acceptProposedAction()
+        self._accept_copy(event)
