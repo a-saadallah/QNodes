@@ -20,6 +20,7 @@ QGIS 3.x and 4.x and also covers types added by plugins.
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 from qgis.core import (
@@ -29,6 +30,7 @@ from qgis.core import (
     QgsProcessingAlgorithm,
     QgsProcessingContext,
     QgsProcessingFeedback,
+    QgsProcessingParameterPointCloudDestination,
     QgsProcessingUtils,
 )
 
@@ -287,13 +289,33 @@ def socket_for_parameter(p) -> SocketDef | None:
     )
 
 
+def _writes_copc(p) -> bool:
+    """A point cloud output that can be written as COPC (QGIS's PDAL tools: the default is LAS)."""
+    if not isinstance(p, QgsProcessingParameterPointCloudDestination):
+        return False
+    try:
+        return "copc.laz" in p.supportedOutputPointCloudLayerExtensions()
+    except (AttributeError, RuntimeError):
+        return False
+
+
+def _copc_output(ctx: NodeContext, name: str) -> str:
+    # A COPC file opens without indexing: QGIS would index a LAS result in the background
+    # once shown, and removing it before that is done crashes QGIS (runtime.pointcloud_on_main).
+    os.makedirs(ctx.temp_dir, exist_ok=True)
+    return os.path.join(ctx.temp_dir, f"{ctx.node_id or 'alg'}_{name}_{uuid.uuid4().hex[:8]}.copc.laz")
+
+
 def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
     inputs: list[SocketDef] = []
     destinations: list[str] = []
+    copc_outputs: set[str] = set()
     needs_project = False
     for p in alg.parameterDefinitions():
         if p.isDestination():
             destinations.append(p.name())
+            if _writes_copc(p):
+                copc_outputs.add(p.name())
             continue
         if p.type() in PROJECT_TYPES:
             needs_project = True
@@ -327,7 +349,7 @@ def node_type_for_algorithm(alg: QgsProcessingAlgorithm) -> NodeType | None:
             if s.name not in params and s.default == PROJECT_CRS and _valid(project_crs):
                 params[s.name] = QgsCoordinateReferenceSystem(project_crs)
         for d in destinations:
-            params[d] = "TEMPORARY_OUTPUT"
+            params[d] = _copc_output(ctx, d) if d in copc_outputs else "TEMPORARY_OUTPUT"
         feedback = ctx.feedback or QgsProcessingFeedback()
 
         def run() -> dict[str, Any]:
@@ -457,6 +479,13 @@ def _take_output(value: Any, stype: SocketType, context: QgsProcessingContext) -
     if stype not in LAYER_TYPES or not isinstance(value, str):
         return value
     if stype == T.POINTCLOUD:  # made on the main thread (see runtime.prepare_resources)
+        if not os.path.exists(value):
+            # QGIS's PDAL tools report success when pdal_wrench fails (e.g. an expression it
+            # could not translate), and the COPC writer writes no file for zero points.
+            raise ValueError(
+                "no point cloud was written: no points are left, or the tool failed "
+                "(its messages are in the log)"
+            )
         name = os.path.basename(value).split(".", 1)[0] or "point cloud"
         layer = runtime.pointcloud_on_main(value, name, "pdal")
         return layer if layer.isValid() else value

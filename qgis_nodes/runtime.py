@@ -85,19 +85,22 @@ def open_pointcloud(path: str, name: str, provider: str = "pdal") -> QgsPointClo
 def pointcloud_on_main(
     path: str, name: str, provider: str = "pdal", ctx: NodeContext | None = None, renderer=None
 ) -> QgsPointCloudLayer:
-    """A point cloud layer made and kept on the main thread.
+    """A point cloud layer made and kept on the main thread, that never starts QGIS's indexing.
 
     Point cloud layers start work of their own (indexing, loading the index); made in a
     run's thread and moved, they crash QGIS later. Runs only read their file.
 
-    COPC files open with the "copc" provider: "pdal" would index them again (writing
-    <name>.copc.copc.laz) in the background, and removing the layer while it does that, by
-    a re-run or closing the graph, crashes QGIS."""
+    QGIS indexes a LAS/LAZ file in the background after opening it (writing <name>.copc.laz).
+    Removing the layer during that (a re-run, closing the graph) crashes QGIS, and so do two
+    indexings of one file at once (a result and its Viewer copy). So no layer made here
+    indexes: an index that exists is used, COPC files open with the "copc" provider ("pdal"
+    would index them again), and the Viewer turns other files into COPC itself
+    (io_nodes.display_source)."""
     if provider == "pdal" and path.lower().endswith(".copc.laz"):
         provider = "copc"
 
     def make() -> QgsPointCloudLayer:
-        layer = QgsPointCloudLayer(path, name, provider)
+        layer = open_pointcloud(path, name, provider)
         if renderer is not None and layer.isValid():
             layer.setRenderer(renderer.clone())
         return layer

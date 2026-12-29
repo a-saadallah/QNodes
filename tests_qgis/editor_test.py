@@ -1513,24 +1513,36 @@ mine_previews = [
 assert len(mine_previews) == 1, [lyr.name() for lyr in mine_previews]
 print("previews after reopening ok")
 
-# --- a graph this QNodes cannot read (newer QNodes, damaged) stays in the project when saved ---
+# --- a graph this QNodes cannot read (newer QNodes, damaged) stays in the project when saved, in
+# its place; the graph that was active is active again (the saved index counts every graph) ---
+if len(dock.tabs) < 2:
+    dock.new_graph()
 dock.write_to_project()
 saved = json.loads(QgsProject.instance().readEntry(PROJECT_SCOPE, "graphs", "")[0])
+readable = saved["graphs"]
 newer = {"format": "qnodes-graph", "version": 99, "nodes": [], "links": [], "new_stuff": [1, 2]}
-saved["graphs"].append({"id": "newer1", "name": "From a newer QNodes", "graph": newer})
-saved["graphs"].append({"id": "broken1", "name": "Broken", "graph": {"format": "qnodes-graph", "nodes": "x"}})
-QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(saved))
-names_before = [g["name"] for g in saved["graphs"]]
+broken = {"id": "broken1", "name": "Broken", "graph": {"format": "qnodes-graph", "nodes": "x"}}
+newer_a = {"id": "newer1", "name": "From a newer QNodes", "graph": newer}
+newer_b = {"id": "newer2", "name": "Newer too", "graph": dict(newer, version=98)}
+mixed = dict(saved, graphs=[broken, readable[0], newer_a, newer_b, *readable[1:]])
+mixed["active"] = 4  # readable[1], after three graphs that are not opened
+QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(mixed))
 dock.read_from_project()
 pump()
-assert "From a newer QNodes" not in [t.name for t in dock.tabs] and len(dock.tabs) == len(names_before) - 2
+assert [t.name for t in dock.tabs] == [g["name"] for g in readable], [t.name for t in dock.tabs]
+assert dock.active is dock.tabs[1], (dock.active.name, readable[1]["name"])
+dock.write_to_project()
+again = json.loads(QgsProject.instance().readEntry(PROJECT_SCOPE, "graphs", "")[0])
+order = [g["name"] for g in again["graphs"]]
+assert [g["id"] for g in again["graphs"]] == [g["id"] for g in mixed["graphs"]], order
+assert again["active"] == 4, again["active"]
+assert next(g["graph"] for g in again["graphs"] if g["id"] == "newer1") == newer
+# a graph opened after them and a deleted neighbour: the unreadable ones stay, none is lost
+dock.delete_graph(0, confirm=False)
 dock.write_to_project()
 again = json.loads(QgsProject.instance().readEntry(PROJECT_SCOPE, "graphs", "")[0])["graphs"]
-assert sorted(g["name"] for g in again) == sorted(names_before), [g["name"] for g in again]
-assert next(g["graph"] for g in again if g["name"] == "From a newer QNodes") == newer
-for gname in ("From a newer QNodes", "Broken"):  # tidy up for what follows
-    saved["graphs"] = [g for g in saved["graphs"] if g["name"] != gname]
-QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(saved))
+assert {"broken1", "newer1", "newer2"} <= {g["id"] for g in again}, [g["name"] for g in again]
+QgsProject.instance().writeEntry(PROJECT_SCOPE, "graphs", json.dumps(saved))  # tidy up for what follows
 dock.read_from_project()
 pump()
 print("unreadable graphs kept ok")

@@ -242,6 +242,81 @@ for mode in (SamplingMode.RANDOM, SamplingMode.REGION):
     assert 0 < points < count / 2, (mode, points)
     print(f"preview points ({mode.value}):", points)
 
+# Point clouds QGIS would have to index (LAS/LAZ without index) are never indexed by QGIS for a
+# run or a preview: it does that in the background once the layer is shown, and removing the
+# layer before it is done (a re-run, closing the graph) crashed QGIS.
+from qnodes.core.registry import NodeContext
+from qnodes.core.sampling import SamplingSettings
+from qnodes.qgis_nodes import io_nodes
+
+
+def no_index_next_to(path):
+    stem = os.path.splitext(str(path))[0]
+    return [p for p in glob.glob(stem + ".copc*") if p != str(path)]
+
+
+def no_pdal(config):
+    raise ManifestError("no pdal program")
+
+
+real_find_pdal = pdal_nodes.find_pdal
+for label, without_pdal in (("PDAL program", False), ("QGIS's own tool", True)):
+    fresh = TMP / f"fresh_{int(without_pdal)}.las"
+    shutil.copy(las, fresh)
+    ctx = NodeContext(SamplingSettings.full(), is_preview=False, temp_dir=str(TMP / "run"), node_id="v")
+    if without_pdal:
+        pdal_nodes.find_pdal = no_pdal
+    try:
+        layer = runtime.pointcloud_on_main(str(fresh), "fresh", "pdal", ctx)
+        assert layer.isValid() and layer.pointCount() == N_POINTS, layer.pointCount()
+        assert io_nodes.needs_indexing(layer)
+        path, provider = io_nodes.display_source(layer, ctx)
+        shown = runtime.pointcloud_on_main(path, "shown", provider, ctx)
+        assert provider == "copc" and path.endswith(".copc.laz"), (provider, path)
+        assert shown.isValid() and shown.pointCount() == N_POINTS, shown.pointCount()
+        assert not io_nodes.needs_indexing(shown)
+        # the Region preview without a PDAL program used QGIS's Filter tool without the expression
+        # it needs ("Incorrect parameter value for FILTER_EXPRESSION")
+        e = layer.extent()
+        region = (e.xMinimum(), e.yMinimum(), e.center().x(), e.center().y())
+        crs = layer.crs().authid()
+        settings = SamplingSettings(mode=SamplingMode.REGION, region=region, region_crs=crs)
+        sample = io_nodes.sample_pointcloud(layer, settings, ctx)
+        assert sample.providerType() == "copc", sample.providerType()
+        assert 0 < sample.pointCount() < N_POINTS, sample.pointCount()
+        quarter = SamplingSettings(mode=SamplingMode.RANDOM, fraction=0.25)
+        thinned = io_nodes.sample_pointcloud(layer, quarter, ctx)
+        assert thinned.providerType() == "copc" and 0 < thinned.pointCount() < N_POINTS, thinned.pointCount()
+        pump(3)
+        assert not no_index_next_to(fresh), no_index_next_to(fresh)
+        counts = f"{shown.pointCount()}, region {sample.pointCount()}, thinned {thinned.pointCount()}"
+        print(f"not indexed, as COPC ({label}): {counts}")
+    finally:
+        pdal_nodes.find_pdal = real_find_pdal
+    layer = shown = sample = thinned = None
+
+# A Processing point cloud tool (LAS by default) writes COPC; a tool that writes nothing (an
+# expression QGIS cannot translate, or no points left) is an error, not the old preview.
+dock.mode_combo.setCurrentIndex(dock.mode_combo.findData(SamplingMode.NONE.value))
+g.nodes[src].values["layer"] = cloud.id()
+filt = add("pdal:filter", 300, 900, FILTER_EXPRESSION="Z > 405")  # roof and noise
+filt_view = add("qnodes.viewer", 600, 900)
+g.connect(src, "layer", filt, "INPUT")
+g.connect(filt, "OUTPUT", filt_view, "layer")
+s._rebuild()
+run_and_wait(RunMode.FULL)
+assert not s.node_items[filt].error, s.node_items[filt].error
+shown = QgsProject.instance().mapLayer(dock.viewer_layers[(dock.active.id, filt_view)])
+assert shown.providerType() == "copc" and shown.source().endswith(".copc.laz"), shown.source()
+assert shown.pointCount() == 20 * 20 + 5, shown.pointCount()
+for bad_expression in ("Z == 410", "Z > 1000"):  # == is not QGIS syntax; no points left
+    g.nodes[filt].values["FILTER_EXPRESSION"] = bad_expression
+    s._rebuild()
+    run_and_wait(RunMode.FULL)
+    assert "no point cloud was written" in (s.node_items[filt].error or ""), s.node_items[filt].error
+print("Processing point cloud result: COPC; nothing written is an error")
+shown = None
+
 dock.shutdown()
 QgsProject.instance().clear()
 pump()

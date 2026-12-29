@@ -171,24 +171,22 @@ def sample_pointcloud(layer: QgsPointCloudLayer, s: SamplingSettings, ctx: NodeC
             "type": "filters.crop",
             "bounds": f"([{r.xMinimum()}, {r.xMaximum()}], [{r.yMinimum()}, {r.yMaximum()}])",
         }
-        extent = f"{r.xMinimum()},{r.xMaximum()},{r.yMinimum()},{r.yMaximum()} [{layer.crs().authid()}]"
-        alg, params = "pdal:filter", {"FILTER_EXTENT": extent}
-    path = _pdal_sample(layer.source(), stage, ctx)
+        # the region is in the layer's CRS already. Filter needs an expression (QGIS syntax:
+        # QGIS translates it for PDAL)
+        box = f"X >= {r.xMinimum()} AND X <= {r.xMaximum()} AND Y >= {r.yMinimum()} AND Y <= {r.yMaximum()}"
+        alg, params = "pdal:filter", {"FILTER_EXPRESSION": box}
+    path = _pdal_sample(layer.source(), (stage,), ctx)
     if path is None:  # no pdal program: QGIS's own tool, on the main thread
-        src = layer.source()
-
-        def processing_sample():
-            return _run(alg, {"INPUT": src, **params, "OUTPUT": "TEMPORARY_OUTPUT"}, ctx)["OUTPUT"]
-
-        path = mainthread.call(processing_sample, ctx.feedback)
+        path = _processing_copc(alg, {"INPUT": layer.source(), **params}, ctx)
     result = runtime.pointcloud_on_main(path, name, "pdal", ctx)
     if not result.isValid():
         raise ValueError(f"the preview sample of '{name}' could not be opened: {path}")
     return mainthread.call(lambda: _tag(result, s, name), ctx.feedback)
 
 
-def _pdal_sample(source: str, stage: dict, ctx: NodeContext) -> str | None:
-    """Run one PDAL stage on a point cloud file; the result file, or None without PDAL."""
+def _pdal_sample(source: str, stages: tuple, ctx: NodeContext, copc_only: bool = False) -> str | None:
+    """Run PDAL stages on a point cloud file; the result file (COPC when this PDAL writes it), or
+    None without PDAL (or, with `copc_only`, without COPC writing)."""
     from ..core import pdalpipe
     from . import pdal_nodes
 
@@ -201,12 +199,51 @@ def _pdal_sample(source: str, stage: dict, ctx: NodeContext) -> str | None:
     if pdal_nodes.has_stage(exe, "writers.copc"):
         path = pdalpipe._out_path(ctx, "copc.laz")
         writer = pdalpipe.stage("writers.copc", filename=path)
+    elif copc_only:
+        return None
     else:
         path = pdalpipe._out_path(ctx, "laz")
         writer = pdalpipe.stage("writers.las", filename=path, compression="laszip", forward="all")
     host = pdalpipe.PdalHost(find_pdal=lambda ctx_: exe)
-    pdalpipe._finish(path, pdalpipe.Pipeline(source, (stage,)), writer, ctx, host)
+    pdalpipe._finish(path, pdalpipe.Pipeline(source, tuple(stages)), writer, ctx, host)
     return path
+
+
+def _processing_copc(alg: str, params: dict, ctx: NodeContext) -> str:
+    """Run one of QGIS's PDAL tools, writing COPC, on the main thread (made in a run's thread,
+    their point cloud layers crash QGIS 4 now and then). The result file."""
+    from ..core import pdalpipe
+
+    os.makedirs(ctx.temp_dir, exist_ok=True)
+    out = pdalpipe._out_path(ctx, "copc.laz")
+    mainthread.call(lambda: _run(alg, {**params, "OUTPUT": out}, ctx), ctx.feedback)
+    if not os.path.isfile(out):
+        raise ValueError(f"QGIS's {alg} wrote no point cloud: no points are left, or it failed (see the log)")
+    return out
+
+
+def needs_indexing(layer: QgsPointCloudLayer) -> bool:
+    """Would QGIS have to index this point cloud to show it? A local file read by the "pdal"
+    provider (LAS, LAZ, ...) that is not COPC and has no index (<name>.copc.laz) next to it."""
+    source = layer.source()
+    if layer.providerType() != "pdal" or not os.path.isfile(source):
+        return False
+    if source.lower().endswith(".copc.laz"):
+        return False
+    return not os.path.isfile(os.path.splitext(source)[0] + ".copc.laz")
+
+
+def display_source(layer: QgsPointCloudLayer, ctx: NodeContext) -> tuple[str, str]:
+    """The file and provider a Viewer shows a point cloud with. A file QGIS would have to index
+    is turned into COPC here, in the run (with progress, stopped by Stop): QGIS's own indexing
+    runs in the background after the layer is shown, and removing the layer before it is done
+    (a re-run, closing the graph) crashes QGIS."""
+    if not needs_indexing(layer):
+        return layer.source(), layer.providerType()
+    path = _pdal_sample(layer.source(), (), ctx, copc_only=True)
+    if path is None:  # no PDAL program, or one without COPC writing: QGIS's own tool
+        path = _processing_copc("pdal:convertformat", {"INPUT": layer.source()}, ctx)
+    return path, "copc"
 
 
 def sample_outputs(ctx: NodeContext, node_type: NodeType, outputs: dict[str, Any]) -> dict[str, Any]:
@@ -509,9 +546,8 @@ def _view(ctx: NodeContext, inp: dict[str, Any]) -> dict[str, Any]:
     if isinstance(layer, QgsPointCloudLayer):
         # made on the main thread, with the style set by Style nodes (see pointcloud_on_main)
         layer = runtime.adopt(layer)
-        copy = runtime.pointcloud_on_main(
-            layer.source(), layer.name(), layer.providerType(), ctx, layer.renderer()
-        )
+        source, provider = display_source(layer, ctx)
+        copy = runtime.pointcloud_on_main(source, layer.name(), provider, ctx, layer.renderer())
         return {"layer": copy if copy.isValid() else None}
     if isinstance(layer, QgsMapLayer):
         layer = runtime.adopt(layer)

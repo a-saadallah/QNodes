@@ -141,8 +141,9 @@ class QNodesDock(QDockWidget):
         self.last_preview_seconds: float | None = None
         self.tabs: list[GraphTab] = []
         # Graphs of the project this QNodes cannot read (e.g. made with a newer QNodes): written
-        # back unchanged when the project is saved, so opening and saving never loses them.
-        self._unreadable: list[dict] = []
+        # back unchanged, in their place, when the project is saved, so opening and saving never
+        # loses them. (id of the graph before it in the project or None, the saved entry)
+        self._unreadable: list[tuple[str | None, dict]] = []
         self._waiting_for_index: dict[str, tuple] = {}  # point cloud layer id -> run to start after indexing
         self._index_timer = QTimer(self)
         self._index_timer.setInterval(500)
@@ -1600,8 +1601,13 @@ class QNodesDock(QDockWidget):
 
     def workspace_data(self) -> dict:
         entries = [{"id": t.id, "name": t.name, "graph": t.scene.root.to_dict()} for t in self.tabs]
-        entries += self._unreadable
-        return workspace.pack(entries, self.tabs.index(self.active) if self.active in self.tabs else 0)
+        active_id = self.active.id if self.active in self.tabs else None
+        for before, entry in self._unreadable:  # in project order: each after the graph before it
+            ids = [e["id"] for e in entries]
+            at = 0 if before is None else ids.index(before) + 1 if before in ids else len(entries)
+            entries.insert(at, entry)
+        ids = [e["id"] for e in entries]
+        return workspace.pack(entries, ids.index(active_id) if active_id in ids else 0)
 
     def write_to_project(self, *_):
         project = QgsProject.instance()
@@ -1635,22 +1641,26 @@ class QNodesDock(QDockWidget):
                 break
         self._reset_tabs()
         self._unreadable = []
-        for e in entries:
+        active_tab, before = 0, None
+        for i, e in enumerate(entries):
             try:
                 graph = self._load(e["graph"])
             except GraphError as exc:
-                self._unreadable.append(e)
+                self._unreadable.append((before, e))
                 self._log(
                     f"The graph “{e['name']}” could not be opened: {exc}. It stays in the project unchanged.",
                     error=True,
                 )
-                continue
-            self._add_tab(e["name"], graph, gid=e["id"], activate=False, trusted=False)
+            else:
+                if i == active:  # `active` counts every saved graph, the tabs only readable ones
+                    active_tab = len(self.tabs)
+                self._add_tab(e["name"], graph, gid=e["id"], activate=False, trusted=False)
+            before = e["id"]
         self._adopt_previews()
         if not self.tabs:
             self._add_tab(workspace.next_default_name([]), self.default_graph(), activate=False)
         self.active = None
-        self.activate(active if active < len(self.tabs) else 0)
+        self.activate(active_tab if active_tab < len(self.tabs) else 0)
         self.region.read(project, PROJECT_SCOPE)
         self._sync_region_ui()
 
